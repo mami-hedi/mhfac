@@ -106,7 +106,10 @@ export async function renderDocumentPdf({ kind, doc, companyId, lang, accent: ac
   const branding = { ...settings.branding, ...(brandingOverride ?? {}) }; // l'aperçu des réglages peut surcharger le modèle sans rien enregistrer
   const accent = HEX.test(accentOverride ?? '') ? accentOverride : HEX.test(branding.accentColor ?? '') ? branding.accentColor : '#1d4ed8';
   const cur = doc.currency ?? c.currency;
-  const priced = kind !== 'delivery_note';
+  // Bon de livraison avec option « afficher les prix » : prix et totaux calculés côté serveur (delivery.routes.js) et fusionnés ici
+  if (kind === 'delivery_note' && doc.showPrices && doc.pricing) doc = { ...doc, ...doc.pricing, lines: doc.lines.map((l, i) => ({ ...l, ...doc.pricing.lines[i] })) };
+  const isBl = kind === 'delivery_note';
+  const priced = !isBl || !!doc.showPrices;
   const docTitle = kind === 'invoice' && doc.invoiceType && doc.invoiceType !== 'standard' ? T.title[doc.invoiceType] : T.title[kind];
   const sellerName = seller.legalName || seller.name || '';
 
@@ -174,7 +177,7 @@ export async function renderDocumentPdf({ kind, doc, companyId, lang, accent: ac
     const rows = [[T.totalHt, fmt(doc.subtotal, cur)]];
     if (Number(doc.globalDiscountAmount) > 0) { rows.push([`${T.globalDiscount} (${Number(doc.globalDiscountPct)} %)`, `- ${fmt(doc.globalDiscountAmount, cur)}`]); rows.push([T.totalHtNet, fmt(doc.totalHt, cur)]); }
     if (Number(doc.fodecAmount) > 0) rows.push([`FODEC (${Number(doc.fodecRate)} %)`, fmt(doc.fodecAmount, cur)]);
-    rows.push([T.totalTax, fmt(doc.totalTax, cur)], [T.totalTtc, fmt(doc.totalTtc, cur)]);
+    rows.push([T.totalTax, fmt(doc.totalTax, cur)]); if (!isBl) rows.push([T.totalTtc, fmt(doc.totalTtc, cur)]);
     if (Number(doc.stampDuty) > 0) rows.push([T.stamp, fmt(doc.stampDuty, cur)]);
     if (Number(doc.withholdingAmount) > 0) rows.push([`${T.withholding} (${Number(doc.withholdingRate)} %)`, `- ${fmt(doc.withholdingAmount, cur)}`]);
     for (const d of doc.deposits ?? []) rows.push([`${T.deposit} ${d.number}`, `- ${fmt(d.amount, cur)}`]);
@@ -191,12 +194,12 @@ export async function renderDocumentPdf({ kind, doc, companyId, lang, accent: ac
     let ry = top;
     for (const [a, b] of rows) { put(a, 320, ry, 130, { size: 9, color: SOFT }); put(b, 440, ry, R - 440, { size: 9, color: INK, align: 'end' }); ry += rowH; }
     pdf.roundedRect(bx(310, R - 310), ry + 4, R - 310, 28, 4).fill(accent);
-    put(kind === 'credit_note' ? T.netCredit : T.net, 320, ry + 12, 115, { size: 10, bold: true, color: '#ffffff' });
-    put(fmt(doc.netPayable, cur), 426, ry + 12, R - 436, { size: 10.5, bold: true, color: '#ffffff', align: 'end' });
+    put(kind === 'credit_note' ? T.netCredit : isBl ? T.totalTtc : T.net, 320, ry + 12, 115, { size: 10, bold: true, color: '#ffffff' });
+    put(fmt(isBl ? doc.totalTtc : doc.netPayable, cur), 426, ry + 12, R - 436, { size: 10.5, bold: true, color: '#ffffff', align: 'end' });
     y = Math.max(ry + 32, ty2) + 16;
 
     // ---- Montant en lettres (uniquement si le montant se met en lettres sans l'altérer)
-    const words = amountInWords(doc.netPayable, cur, lg);
+    const words = isBl ? null : amountInWords(doc.netPayable, cur, lg);
     if (words) {
       const body = lg === 'fr' ? `${cap(words)}.` : `${words}.`; const intro = T.wordsIntro[kind] ?? T.wordsIntro.invoice;
       const h = P.lineH(8.5) + P.height(body, W - 28, 9, true) + 14;
@@ -213,10 +216,11 @@ export async function renderDocumentPdf({ kind, doc, companyId, lang, accent: ac
   // ---- Règlement, conditions, mentions
   const blocks = [];
   if (kind === 'credit_note' && doc.creditReason) blocks.push([T.reason, doc.creditReason]);
-  if (priced && settings.sales.paymentInfo) blocks.push([T.payInfo, settings.sales.paymentInfo]);
+  if (isBl && priced) blocks.push(['Prix', 'Montants indicatifs, calculés sur les quantités de ce bon à partir des prix de la commande ou de la facture d\'origine (hors timbre fiscal, FODEC et retenue à la source). Ce bon n\'est pas une facture.']);
+  if (priced && !isBl && settings.sales.paymentInfo) blocks.push([T.payInfo, settings.sales.paymentInfo]);
   if (doc.notes) blocks.push([T.notes, doc.notes]);
-  if (priced && doc.terms) blocks.push([T.cgv, doc.terms]);
-  if (priced && settings.sales.legalMentions) blocks.push([T.legal, settings.sales.legalMentions]);
+  if (priced && !isBl && doc.terms) blocks.push([T.cgv, doc.terms]);
+  if (priced && !isBl && settings.sales.legalMentions) blocks.push([T.legal, settings.sales.legalMentions]);
   for (const [t, body] of blocks) {
     const need = P.lineH(8) + P.height(body, W, 8.5);
     if (y + need > BOTTOM) { pdf.addPage(); y = 40; }

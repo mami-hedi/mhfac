@@ -8,7 +8,7 @@ const field = 'block w-full rounded-md border border-slate-300 px-3 py-2 text-sm
 
 // Création d'un bon de livraison : quantités par ligne, plafonnées au reste à livrer (contrôle final côté serveur).
 export function DeliveryModal({ order, onClose, onDone }) {
-  const [date, setDate] = useState(todayIso()); const [address, setAddress] = useState(order.client.address ?? ''); const [notes, setNotes] = useState(''); const [plate, setPlate] = useState('');
+  const [date, setDate] = useState(todayIso()); const [address, setAddress] = useState(order.client.address ?? ''); const [notes, setNotes] = useState(''); const [plate, setPlate] = useState(''); const [showPrices, setShowPrices] = useState(false);
   const [qty, setQty] = useState(() => Object.fromEntries(order.lines.map((l) => [l.id, Number(l.deliverableQuantity) > 0 ? String(Number(l.deliverableQuantity)) : '0'])));
   const [warehouses, setWarehouses] = useState([]); const [wh, setWh] = useState('');
   useEffect(() => { api.get('/stock/warehouses').then((r) => { const a = r.data.data.filter((w) => w.status === 'active'); setWarehouses(a); setWh(a.find((w) => w.isDefault)?.id ?? a[0]?.id ?? ''); }).catch(() => {}); }, []);
@@ -17,7 +17,7 @@ export function DeliveryModal({ order, onClose, onDone }) {
     const lines = order.lines.filter((l) => Number(qty[l.id]) > 0).map((l) => ({ orderLineId: l.id, quantity: qty[l.id] }));
     if (!lines.length) { setError('Indiquez au moins une quantité à livrer.'); return; }
     setBusy(true); setError('');
-    try { onDone((await api.post('/delivery-notes', { orderId: order.id, warehouseId: wh || undefined, deliveryDate: date, deliveryAddress: address || null, vehiclePlate: plate.trim() || null, notes: notes || null, lines })).data.data); } catch (e) { setError(errorMessage(e)); setBusy(false); }
+    try { onDone((await api.post('/delivery-notes', { orderId: order.id, warehouseId: wh || undefined, deliveryDate: date, deliveryAddress: address || null, vehiclePlate: plate.trim() || null, showPrices, notes: notes || null, lines })).data.data); } catch (e) { setError(errorMessage(e)); setBusy(false); }
   };
   return (
     <Modal title={`Bon de livraison — ${order.number}`} onClose={onClose} size="lg">
@@ -35,6 +35,7 @@ export function DeliveryModal({ order, onClose, onDone }) {
               <td className="py-2 text-right"><input aria-label={`Quantité à livrer ligne ${l.position}`} disabled={Number(l.deliverableQuantity) <= 0} value={qty[l.id]} onChange={(e) => setQty({ ...qty, [l.id]: e.target.value })} inputMode="decimal" className="w-24 rounded-md border border-slate-300 px-2 py-1 text-right tabular-nums" /></td></tr>
           ))}</tbody></table>
         <div><label htmlFor="bl-notes" className="mb-1 block text-sm font-medium">Notes</label><textarea id="bl-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} className={field} /></div>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showPrices} onChange={(e) => setShowPrices(e.target.checked)} /> Afficher les prix sur le bon de livraison (optionnel)</label>
         <p className="text-xs text-slate-500">Le bon est créé en brouillon ; à sa validation il reçoit son numéro et les articles suivis en stock sortent de l'entrepôt choisi (refusé si le stock est insuffisant).</p>
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Annuler</Button><Button loading={busy} onClick={submit}>Créer le bon (brouillon)</Button></div>
       </div>

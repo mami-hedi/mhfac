@@ -1,4 +1,4 @@
-// Bons de livraison : quantités uniquement (aucun montant). Brouillon -> validé (numéro BL-AAAA-NNNNN) ou annulé.
+// Bons de livraison : quantités uniquement par défaut ; option « afficher les prix » (show_prices) : prix relus de la commande / facture d'origine et recalculés sur la quantité livrée. Brouillon -> validé (numéro BL-AAAA-NNNNN) ou annulé.
 // Les quantités livrées sont suivies par ligne de commande ; un bon ne peut jamais dépasser le reste à livrer.
 // La validation fait SORTIR du stock les articles suivis (module Stock, Phase 7) ; l'annulation inverse la sortie.
 import { fileSafe } from '../../utils/filename.js';
@@ -12,7 +12,7 @@ import { HttpError } from '../../utils/httpError.js';
 import { audit } from '../../core/audit.js';
 import { newPublicId } from '../../core/ids.js';
 import { nextDocNumber } from '../../core/numbering.js';
-import { fromScaled, toScaled } from '../../core/calc.js';
+import { computeDocument, fromScaled, toScaled } from '../../core/calc.js';
 import { listQuerySchema, escapeLike, orderBy } from '../../core/list.js';
 import { applyAdvanced, rangeShape, pageOf, isExport, exportCsv, csvDate, csvMoney, parseSnap } from '../../core/list-filters.js';
 import { vehiclePlate } from '../../utils/plate.js';
@@ -28,7 +28,7 @@ router.use(authenticate);
 
 const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date AAAA-MM-JJ');
 const noteBody = z.object({
-  orderId: z.string().uuid(), warehouseId: z.string().uuid().optional(), deliveryDate: iso, vehiclePlate, deliveryAddress: z.preprocess((v) => (v === '' ? null : v), z.string().trim().max(500).nullable().optional()),
+  orderId: z.string().uuid(), warehouseId: z.string().uuid().optional(), deliveryDate: iso, vehiclePlate, showPrices: z.boolean().optional(), deliveryAddress: z.preprocess((v) => (v === '' ? null : v), z.string().trim().max(500).nullable().optional()),
   notes: z.preprocess((v) => (v === '' ? null : v), z.string().trim().max(3000).nullable().optional()),
   lines: z.array(z.object({ orderLineId: z.coerce.number().int().positive(), quantity: qtySchema })).min(1, 'Au moins une ligne').max(200),
 });
@@ -42,15 +42,37 @@ async function findNote(conn, companyId, publicId, { forUpdate = false } = {}) {
   return r;
 }
 
+// Prix du bon (option show_prices) : jamais stockés dans le bon, relus de la ligne d'origine (commande confirmée ou facture émise, donc figées)
+// et recalculés côté serveur (DECIMAL, mêmes règles d'arrondi que les documents). Hors timbre, FODEC et retenue : montants indicatifs.
+async function pricingOf(conn, note, lines) {
+  const oIds = lines.map((l) => l.order_line_id).filter(Boolean); const iIds = lines.map((l) => l.invoice_line_id).filter(Boolean);
+  const price = new Map();
+  if (oIds.length) { const [rows] = await conn.query('SELECT id, unit_price, discount_pct, tax_rate FROM sales_order_lines WHERE id IN (?)', [oIds]); rows.forEach((x) => price.set(`o${x.id}`, x)); }
+  if (iIds.length) { const [rows] = await conn.query('SELECT id, unit_price, discount_pct, tax_rate FROM invoice_lines WHERE id IN (?)', [iIds]); rows.forEach((x) => price.set(`i${x.id}`, x)); }
+  const [[src]] = note.source_invoice_id
+    ? await conn.query('SELECT global_discount_pct FROM invoices WHERE id = ?', [note.source_invoice_id])
+    : await conn.query('SELECT global_discount_pct FROM sales_orders WHERE id = ?', [note.order_id]);
+  const pl = lines.map((l) => price.get(l.invoice_line_id ? `i${l.invoice_line_id}` : `o${l.order_line_id}`));
+  if (pl.some((x) => !x)) return null;
+  const c = computeDocument({ lines: lines.map((l, i) => ({ quantity: l.quantity, unitPrice: pl[i].unit_price, discountPct: pl[i].discount_pct, taxRate: pl[i].tax_rate })), globalDiscountPct: src?.global_discount_pct ?? 0 });
+  return {
+    lines: lines.map((l, i) => ({ unitPrice: pl[i].unit_price, discountPct: pl[i].discount_pct, taxRate: pl[i].tax_rate, netAmount: c.lines[i].netAmount })),
+    subtotal: c.subtotal, globalDiscountPct: src?.global_discount_pct ?? '0.00', globalDiscountAmount: c.globalDiscountAmount, totalHt: c.totalHt, taxes: c.taxes, totalTax: c.totalTax, totalTtc: c.totalTtc,
+    fodecAmount: '0.000', stampDuty: '0.000', withholdingAmount: '0.000',
+  };
+}
+
 async function dto(conn, companyId, publicId) {
   const r = await findNote(conn, companyId, publicId);
   const [lines] = await conn.query('SELECT * FROM delivery_note_lines WHERE delivery_note_id = ? ORDER BY position', [r.id]);
   const [[inv]] = await conn.query("SELECT public_id, number, status FROM invoices WHERE delivery_note_id = ? AND status <> 'cancelled'", [r.id]);
+  const pricing = r.show_prices ? await pricingOf(conn, r, lines) : null;
   return {
+    showPrices: !!r.show_prices, pricing,
     id: r.public_id, number: r.number, status: r.status, clientId: r.client_pid, clientName: parse(r.client_snapshot).name, client: parse(r.client_snapshot),
     company: r.company_snapshot ? parse(r.company_snapshot) : null, order: r.order_pid ? { id: r.order_pid, number: r.order_number } : null, sourceInvoice: r.src_inv_pid ? { id: r.src_inv_pid, number: r.src_inv_number } : null, stockImpact: !!r.stock_impact, warehouse: r.wh_pid ? { id: r.wh_pid, name: r.wh_name } : null,
     deliveryDate: r.delivery_date_s, issueDate: r.delivery_date_s, deliveryAddress: r.delivery_address, vehiclePlate: r.vehicle_plate, notes: r.notes, cancelReason: r.cancel_reason,
-    lines: lines.map((l) => ({ id: l.id, orderLineId: l.order_line_id, position: l.position, description: l.description, quantity: l.quantity, unit: l.unit })),
+    lines: lines.map((l, i) => ({ id: l.id, orderLineId: l.order_line_id, ...(pricing ? { unitPrice: pricing.lines[i].unitPrice, discountPct: pricing.lines[i].discountPct, taxRate: pricing.lines[i].taxRate, netAmount: pricing.lines[i].netAmount } : {}), position: l.position, description: l.description, quantity: l.quantity, unit: l.unit })),
     invoice: inv ? { id: inv.public_id, number: inv.number, status: inv.status } : null, createdAt: r.created_at,
   };
 }
@@ -119,8 +141,8 @@ router.post('/', requirePermission('delivery.write'), validate({ body: noteBody 
     const lines = await checkLines(conn, o, req.body, ['validated', 'draft']);
     const [[client]] = await conn.query('SELECT * FROM clients WHERE id = ?', [o.client_id]);
     const whId = req.body.warehouseId ? (await findWarehouse(conn, req.auth.companyId, req.body.warehouseId)).id : await ensureDefaultWarehouse(conn, req.auth.companyId, req.auth.userId);
-    const [r] = await conn.query('INSERT INTO delivery_notes (public_id, company_id, status, order_id, warehouse_id, client_id, client_snapshot, delivery_date, delivery_address, vehicle_plate, notes, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-      [publicId, req.auth.companyId, 'draft', o.id, whId, o.client_id, JSON.stringify(clientSnapshot(client)), req.body.deliveryDate, req.body.deliveryAddress ?? client.address ?? null, req.body.vehiclePlate ?? null, req.body.notes ?? null, req.auth.userId]);
+    const [r] = await conn.query('INSERT INTO delivery_notes (public_id, company_id, status, order_id, warehouse_id, client_id, client_snapshot, delivery_date, delivery_address, vehicle_plate, show_prices, notes, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      [publicId, req.auth.companyId, 'draft', o.id, whId, o.client_id, JSON.stringify(clientSnapshot(client)), req.body.deliveryDate, req.body.deliveryAddress ?? client.address ?? null, req.body.vehiclePlate ?? null, req.body.showPrices ? 1 : 0, req.body.notes ?? null, req.auth.userId]);
     await writeLines(conn, r.insertId, lines);
     await audit(conn, { companyId: req.auth.companyId, userId: req.auth.userId, action: 'delivery.create', entityType: 'delivery_notes', entityId: publicId, ip: req.ip, meta: { order: o.number } });
   });
@@ -133,7 +155,7 @@ router.put('/:id', requirePermission('delivery.write'), validate({ params: idPar
     if (cur.status !== 'draft') throw new HttpError(409, 'DOCUMENT_LOCKED', 'Un bon validé ne peut plus être modifié : annulez-le et recréez-le');
     if (cur.source_invoice_id) { // bon généré depuis une facture : les lignes suivent la facture, seuls la date, l'adresse, les notes et l'entrepôt se modifient
       const wh = req.body.warehouseId ? (await findWarehouse(conn, req.auth.companyId, req.body.warehouseId)).id : cur.warehouse_id;
-      await conn.query('UPDATE delivery_notes SET delivery_date = ?, delivery_address = ?, vehicle_plate = ?, notes = ?, warehouse_id = ? WHERE id = ?', [req.body.deliveryDate, req.body.deliveryAddress ?? null, req.body.vehiclePlate ?? null, req.body.notes ?? null, wh, cur.id]);
+      await conn.query('UPDATE delivery_notes SET delivery_date = ?, delivery_address = ?, vehicle_plate = ?, show_prices = ?, notes = ?, warehouse_id = ? WHERE id = ?', [req.body.deliveryDate, req.body.deliveryAddress ?? null, req.body.vehiclePlate ?? null, req.body.showPrices ?? cur.show_prices ? 1 : 0, req.body.notes ?? null, wh, cur.id]);
       await audit(conn, { companyId: req.auth.companyId, userId: req.auth.userId, action: 'delivery.update', entityType: 'delivery_notes', entityId: cur.public_id, ip: req.ip });
       return;
     }
@@ -141,7 +163,7 @@ router.put('/:id', requirePermission('delivery.write'), validate({ params: idPar
     const [[o]] = await conn.query('SELECT * FROM sales_orders WHERE id = ? FOR UPDATE', [cur.order_id]);
     const lines = await checkLines(conn, o, req.body, ['validated', 'draft'], cur.id);
     const whId = req.body.warehouseId ? (await findWarehouse(conn, req.auth.companyId, req.body.warehouseId)).id : cur.warehouse_id;
-    await conn.query('UPDATE delivery_notes SET delivery_date = ?, delivery_address = ?, vehicle_plate = ?, notes = ?, warehouse_id = ? WHERE id = ?', [req.body.deliveryDate, req.body.deliveryAddress ?? null, req.body.vehiclePlate ?? null, req.body.notes ?? null, whId, cur.id]);
+    await conn.query('UPDATE delivery_notes SET delivery_date = ?, delivery_address = ?, vehicle_plate = ?, show_prices = ?, notes = ?, warehouse_id = ? WHERE id = ?', [req.body.deliveryDate, req.body.deliveryAddress ?? null, req.body.vehiclePlate ?? null, req.body.showPrices ?? cur.show_prices ? 1 : 0, req.body.notes ?? null, whId, cur.id]);
     await writeLines(conn, cur.id, lines);
     await audit(conn, { companyId: req.auth.companyId, userId: req.auth.userId, action: 'delivery.update', entityType: 'delivery_notes', entityId: cur.public_id, ip: req.ip });
   });

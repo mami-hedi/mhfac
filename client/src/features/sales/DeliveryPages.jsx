@@ -1,14 +1,49 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Ban, CheckCircle2, Download, History, Mail, Receipt, Search, Trash2, Truck } from 'lucide-react';
+import { Ban, CheckCircle2, Download, History, Mail, Pencil, Receipt, Search, Trash2, Truck } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { api, errorMessage } from '../../services/api.js';
 import { Alert, Badge, Button, Card, EmptyState, Modal, PageHeader, Spinner } from '../../components/ui/index.jsx';
 import { Pagination, downloadCsv, useDebounced } from '../masterdata/shared.jsx';
 import ListFilters, { PAGE_SIZE, useDebouncedJson, useListFilters } from '../../components/ListFilters.jsx';
-import { BL_STATUS, StatusBadge, fmtDate } from './shared.jsx';
+import { BL_STATUS, StatusBadge, fmtDate, fmtMoney, todayIso } from './shared.jsx';
 import { EmailModal } from './DocViewPage.jsx';
 import { ReturnModal } from '../stock/ReturnPages.jsx';
+
+const fieldCls = 'block w-full rounded-md border border-slate-300 px-3 py-2 text-sm';
+
+// Modification d'un bon en brouillon (bon issu d'une commande ou d'une facture) : date, adresse, véhicule, notes, entrepôt, option « afficher les prix ».
+// Les lignes ne changent pas ici : pour un bon issu d'une facture elles suivent la facture ; pour un bon issu d'une commande on renvoie les quantités actuelles.
+function EditModal({ doc, onClose, onDone }) {
+  const [f, setF] = useState({ date: doc.deliveryDate, address: doc.deliveryAddress ?? '', plate: doc.vehiclePlate ?? '', notes: doc.notes ?? '', showPrices: !!doc.showPrices, wh: doc.warehouse?.id ?? '' });
+  const [warehouses, setWarehouses] = useState([]); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  useEffect(() => { api.get('/stock/warehouses').then((r) => setWarehouses(r.data.data.filter((w) => w.status === 'active' || w.id === doc.warehouse?.id))).catch(() => {}); }, [doc.warehouse?.id]);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+  const submit = async () => {
+    setBusy(true); setError('');
+    try {
+      const body = { deliveryDate: f.date, deliveryAddress: f.address.trim() || null, vehiclePlate: f.plate.trim() || null, notes: f.notes.trim() || null, showPrices: f.showPrices, warehouseId: f.wh || undefined };
+      if (!doc.sourceInvoice) body.lines = doc.lines.map((l) => ({ orderLineId: l.orderLineId, quantity: String(Number(l.quantity)) }));
+      await api.put(`/delivery-notes/${doc.id}`, body); onDone();
+    } catch (e) { setError(errorMessage(e)); setBusy(false); }
+  };
+  return (
+    <Modal title="Modifier le bon de livraison (brouillon)" onClose={onClose}>
+      <div className="space-y-4">
+        <Alert tone="error">{error}</Alert>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div><label htmlFor="ed-date" className="mb-1 block text-sm font-medium">Date de livraison</label><input id="ed-date" type="date" value={f.date} max={todayIso()} onChange={set('date')} className={fieldCls} /></div>
+          <div><label htmlFor="ed-plate" className="mb-1 block text-sm font-medium">Matricule du véhicule</label><input id="ed-plate" value={f.plate} maxLength={20} placeholder="Ex. 123 TUN 4567" onChange={set('plate')} className={fieldCls} /></div>
+          <div className="sm:col-span-2"><label htmlFor="ed-addr" className="mb-1 block text-sm font-medium">Adresse de livraison</label><input id="ed-addr" value={f.address} maxLength={500} onChange={set('address')} className={fieldCls} /></div>
+          {doc.stockImpact && <div className="sm:col-span-2"><label htmlFor="ed-wh" className="mb-1 block text-sm font-medium">Sortie de stock depuis</label><select id="ed-wh" value={f.wh} onChange={set('wh')} className={fieldCls}>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></div>}
+        </div>
+        <div><label htmlFor="ed-notes" className="mb-1 block text-sm font-medium">Notes</label><textarea id="ed-notes" rows={2} value={f.notes} onChange={set('notes')} className={fieldCls} /></div>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.showPrices} onChange={set('showPrices')} /> Afficher les prix sur le bon de livraison (optionnel)</label>
+        <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Annuler</Button><Button loading={busy} onClick={submit}>Enregistrer</Button></div>
+      </div>
+    </Modal>
+  );
+}
 
 export function DeliveryListPage() {
   const fields = [
@@ -66,6 +101,7 @@ export function DeliveryViewPage() {
         actions={<div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => downloadCsv(`/delivery-notes/${id}/pdf`, undefined, `${doc.number ?? 'brouillon'}.pdf`).catch((e) => setNotice({ tone: 'error', text: errorMessage(e) }))}><Download size={16} aria-hidden /> PDF</Button>
           {doc.status === 'validated' && can('delivery.write') && <Button variant="secondary" onClick={() => setModal('mail')}><Mail size={16} aria-hidden /> Envoyer</Button>}
+          {draft && can('delivery.write') && <Button variant="secondary" onClick={() => setModal('edit')}><Pencil size={16} aria-hidden /> Modifier</Button>}
           {draft && can('delivery.validate') && <Button loading={busy === 'validate'} onClick={() => run('validate', () => api.post(`/delivery-notes/${id}/validate`), 'Bon validé : numéro attribué, contenu figé')}><CheckCircle2 size={16} aria-hidden /> Valider</Button>}
           {doc.status === 'validated' && doc.order && !doc.invoice && can('delivery.validate') && can('invoice.write') && <Button loading={busy === 'invoice'} onClick={() => run('invoice', async () => { const r = await api.post(`/delivery-notes/${id}/invoice`); navigate(`/sales/invoices/${r.data.data.invoiceId}`); })}><Receipt size={16} aria-hidden /> Facturer ces quantités</Button>}
           {doc.status === 'validated' && doc.order && can('sales_return.write') && <Button variant="secondary" onClick={() => setModal('return')}>Créer un bon de retour</Button>}
@@ -85,16 +121,19 @@ export function DeliveryViewPage() {
           <div><dt className="text-slate-500">Sortie de stock</dt><dd>{doc.warehouse?.name ?? '—'}</dd></div>
           <div><dt className="text-slate-500">Adresse</dt><dd>{doc.deliveryAddress ?? '—'}</dd></div>
           <div><dt className="text-slate-500">Véhicule</dt><dd>{doc.vehiclePlate ?? '—'}</dd></div>
+          <div><dt className="text-slate-500">Prix sur le bon</dt><dd>{doc.showPrices ? 'Affichés' : 'Non affichés'}</dd></div>
         </dl>
         <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[480px] text-left text-sm">
-          <thead className="border-y border-slate-200 bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-3 py-2">Désignation</th><th className="px-3 py-2 text-right">Quantité livrée</th></tr></thead>
-          <tbody className="divide-y divide-slate-100">{doc.lines.map((l) => <tr key={l.id}><td className="px-3 py-2">{l.description}</td><td className="px-3 py-2 text-right tabular-nums">{Number(l.quantity)} {l.unit !== 'unité' ? l.unit : ''}</td></tr>)}</tbody></table></div>
+          <thead className="border-y border-slate-200 bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-3 py-2">Désignation</th><th className="px-3 py-2 text-right">Quantité livrée</th>{doc.pricing && <><th className="px-3 py-2 text-right">P.U. HT</th><th className="px-3 py-2 text-right">Remise</th><th className="px-3 py-2 text-right">TVA</th><th className="px-3 py-2 text-right">Total HT</th></>}</tr></thead>
+          <tbody className="divide-y divide-slate-100">{doc.lines.map((l) => <tr key={l.id}><td className="px-3 py-2">{l.description}</td><td className="px-3 py-2 text-right tabular-nums">{Number(l.quantity)} {l.unit !== 'unité' ? l.unit : ''}</td>{doc.pricing && <><td className="px-3 py-2 text-right tabular-nums">{fmtMoney(l.unitPrice, '')}</td><td className="px-3 py-2 text-right tabular-nums">{Number(l.discountPct) ? `${Number(l.discountPct)} %` : ''}</td><td className="px-3 py-2 text-right tabular-nums">{Number(l.taxRate)} %</td><td className="px-3 py-2 text-right font-medium tabular-nums">{fmtMoney(l.netAmount, '')}</td></>}</tr>)}</tbody></table></div>
+        {doc.pricing && <dl className="mt-3 ml-auto max-w-xs space-y-1 text-sm"><div className="flex justify-between"><dt className="text-slate-500">Total HT</dt><dd className="tabular-nums">{fmtMoney(doc.pricing.totalHt)}</dd></div><div className="flex justify-between"><dt className="text-slate-500">TVA</dt><dd className="tabular-nums">{fmtMoney(doc.pricing.totalTax)}</dd></div><div className="flex justify-between font-semibold"><dt>Total TTC</dt><dd className="tabular-nums">{fmtMoney(doc.pricing.totalTtc)}</dd></div><p className="pt-1 text-xs text-slate-500">Montants indicatifs sur les quantités de ce bon (hors timbre, FODEC et retenue).</p></dl>}
         {doc.notes && <p className="mt-4 whitespace-pre-line text-sm text-slate-600">{doc.notes}</p>}
       </Card>
       <Card className="mt-4 p-5">
         <button className="flex w-full items-center gap-2 text-sm font-semibold" onClick={async () => setHist(hist ? null : (await api.get(`/delivery-notes/${id}/history`)).data.data)}><History size={16} aria-hidden /> Historique</button>
         {hist && <ul className="mt-3 space-y-2 text-sm">{hist.map((h, i) => <li key={i}><span className="font-medium">{h.action}</span> <span className="text-slate-500">· {h.by ?? 'système'} · {new Date(h.at).toLocaleString('fr-FR')}</span></li>)}</ul>}
       </Card>
+      {modal === 'edit' && <EditModal doc={doc} onClose={() => setModal(null)} onDone={() => { setModal(null); setNotice({ tone: 'success', text: 'Bon de livraison modifié' }); load(); }} />}
       {modal === 'mail' && <EmailModal doc={doc} cfg={{ api: '/delivery-notes', one: 'bon de livraison' }} onClose={() => setModal(null)} onDone={(l) => { setModal(null); setNotice({ tone: 'success', text: `E-mail envoyé à ${l.join(', ')}` }); }} />}
       {modal === 'return' && <ReturnModal kind="sales" sourceId={doc.id} onClose={() => setModal(null)} onDone={(r) => navigate(`/sales/returns/${r.id}`)} />}
       {modal === 'cancel' && (
