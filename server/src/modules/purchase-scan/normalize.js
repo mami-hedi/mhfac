@@ -23,6 +23,7 @@ export function normalize(raw) {
   if (!p.documentNumber) warnings.push('N° de facture non lu');
   if (!p.issueDate) warnings.push('Date de facture non lue');
   if (!p.supplier?.name) warnings.push('Fournisseur non identifié');
+  else if (!p.supplier?.taxId) warnings.push('Matricule fiscal du fournisseur non lu : le rapprochement avec vos fournisseurs se fera par le nom seulement');
   if (!lines.length) warnings.push('Aucune ligne lue');
   if (lines.some((l) => l.quantity == null || l.unitPriceExclTax == null)) warnings.push('Quantité ou prix manquant sur certaines lignes');
   if (lines.some((l) => l.taxRatePct == null)) warnings.push('Taux de TVA non lu sur certaines lignes');

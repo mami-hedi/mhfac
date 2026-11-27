@@ -9,7 +9,7 @@ import { HttpError } from '../../utils/httpError.js';
 const require = createRequire(import.meta.url);
 const LANG_PATH = path.dirname(require.resolve('@tesseract.js-data/fra/package.json')).replace(/fra$/, '');
 const MAX_PAGES = 3;
-const OCR_TIMEOUT_MS = 120000;
+const OCR_TIMEOUT_MS = 75000; // reste sous le délai maximal des hébergeurs (~100 s) : l'utilisateur reçoit une erreur claire plutôt qu'une coupure
 
 let workerPromise = null; // un seul worker réutilisé (chargement des langues coûteux) ; les OCR sont sérialisés
 let queue = Promise.resolve();
@@ -21,6 +21,22 @@ async function getWorker() {
   return workerPromise;
 }
 export async function shutdownOcr() { if (workerPromise) { const w = await workerPromise.catch(() => null); workerPromise = null; await w?.terminate(); } }
+
+// Préparation d'une photo ou d'un scan : mise à l'échelle seulement. Mesuré sur des factures de test : agrandir les petites images (Tesseract lit mal
+// le petit texte) donne les meilleurs résultats ; retoucher le contraste ou les niveaux de gris dégrade les photos bruitées ; au-delà de ~2400 px
+// la mémoire grimpe sans gain (Render gratuit : 512 Mo). Si l'image ne peut pas être décodée, on lit l'original.
+async function prepareImage(buf) {
+  try {
+    const { createCanvas, loadImage } = await import('@napi-rs/canvas');
+    const img = await loadImage(buf);
+    const scale = img.width < 1350 ? 1800 / img.width : img.width > 2400 ? 2400 / img.width : 1;
+    if (scale === 1) return buf;
+    const w = Math.round(img.width * scale); const h = Math.round(img.height * scale);
+    const canvas = createCanvas(w, h); const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
+    return canvas.toBuffer('image/png');
+  } catch { return buf; }
+}
 
 async function ocrImage(png) {
   const run = async () => {
@@ -48,8 +64,16 @@ function pageToLines(items) {
   }).join('\n');
 }
 
-export async function readDocument({ buffer, mime }) {
-  if (mime !== 'application/pdf') return { text: await ocrImage(buffer), method: 'ocr' };
+// Un seul document à la fois, et le moteur OCR est libéré après chacun (la mémoire de Tesseract ne redescend pas seule : sur un hébergement à 512 Mo,
+// elle s'accumulerait scan après scan). Coût : ~1 s de rechargement du moteur au scan suivant.
+let docQueue = Promise.resolve();
+export function readDocument(args) {
+  const run = async () => { try { return await readDocumentNow(args); } finally { await shutdownOcr(); } };
+  const p = docQueue.then(run, run); docQueue = p.catch(() => {}); return p;
+}
+
+async function readDocumentNow({ buffer, mime }) {
+  if (mime !== 'application/pdf') return { text: await ocrImage(await prepareImage(buffer)), method: 'ocr' };
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   let doc; let loadingTask;
   try { loadingTask = pdfjs.getDocument({ data: new Uint8Array(buffer), isEvalSupported: false, useSystemFonts: false, disableFontFace: true, verbosity: 0 }); doc = await loadingTask.promise; }
