@@ -32,6 +32,8 @@ import projectsRoutes from './modules/projects/projects.routes.js';
 import reportsRoutes from './modules/reports/reports.routes.js';
 import einvoiceRoutes from './modules/einvoice/einvoice.routes.js';
 import publicRoutes from './modules/public/public.routes.js';
+import internalRoutes from './modules/internal/internal.routes.js';
+import { publicShareRouter } from './modules/sales/share-links.js';
 import subscriptionRoutes from './modules/subscription/subscription.routes.js';
 import platformRoutes from './modules/platform/platform.routes.js';
 import purchaseScanRoutes from './modules/purchase-scan/scan.routes.js';
@@ -94,7 +96,9 @@ export function createApp() {
   v1.use('/reports', reportsRoutes);
   v1.use('/e-invoicing', einvoiceRoutes);
   v1.use('/purchase-scans', purchaseScanRoutes);
+  v1.use('/internal', internalRoutes);
   v1.use('/public', publicRoutes);
+  v1.use('/public', publicShareRouter);
   v1.use('/subscription', subscriptionRoutes);
   v1.use('/notifications', notificationsRoutes);
   v1.use('/platform', platformRoutes);

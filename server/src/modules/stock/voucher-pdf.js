@@ -11,11 +11,12 @@ import { drawHeader, drawFooter } from '../sales/pdf-frame.js';
 const FONT_DIR = fileURLToPath(new URL('../../../assets/fonts/', import.meta.url));
 const AR = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/;
 const HEX = /^#[0-9a-fA-F]{6}$/;
-const TITLES = { entry: "BON D'ENTRÉE", withdrawal: 'BON DE PRÉLÈVEMENT', transfer: 'BON DE TRANSFERT' };
+const TITLES = { entry: "BON D'ENTRÉE", withdrawal: 'BON DE PRÉLÈVEMENT', transfer: 'BON DE TRANSFERT', receipt: 'BON DE RÉCEPTION' };
 const SIGNS = {
   entry: ['Établi par', 'Réceptionné par (magasinier)', 'Visa du responsable'],
   withdrawal: ['Établi par', 'Retiré par', 'Visa du responsable'],
   transfer: ['Établi par', 'Expédié par (origine)', 'Reçu par (destination)'],
+  receipt: ['Établi par', 'Livré par (fournisseur / transporteur)', 'Réceptionné par (magasinier)'],
 };
 const STATUS = { draft: 'BROUILLON', cancelled: 'ANNULÉ' };
 const qtyFmt = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 3 });
@@ -50,20 +51,23 @@ export async function renderStockVoucherPdf({ doc, companyId }) {
   let y = drawHeader(frame);
 
   // Bloc d'informations
-  const isTransfer = doc.type === 'transfer';
+  const isTransfer = doc.type === 'transfer'; const isReceipt = doc.type === 'receipt';
   const info = isTransfer
     ? [['Date', dateFr(doc.date)], ['Véhicule', doc.vehiclePlate], ['Motif', doc.reason]]
-    : [['Date', dateFr(doc.date)], ['Entrepôt', doc.warehouse?.name], ['Motif', doc.reason]];
+    : isReceipt
+      ? [['Date', dateFr(doc.date)], ['N° BL fournisseur', doc.supplierRef], ['Commande / Facture', doc.sourceRef], ['Véhicule', doc.vehiclePlate]]
+      : [['Date', dateFr(doc.date)], ['Entrepôt', doc.warehouse?.name], ['Motif', doc.reason]];
   const colW = W / info.length;
   info.forEach(([k, v], i) => { text(k.toUpperCase(), L + i * colW, y, { size: 7.5, bold: true, color: GREY, width: colW - 8 }); text(v || '—', L + i * colW, y + 11, { size: 10, bold: true, width: colW - 8 }); });
   y += 40;
   // Transfert : origine et destination avec leur ADRESSE exacte (document de transport de marchandises).
-  if (isTransfer) {
+  // Réception : le fournisseur et l'entrepôt qui reçoit (lieu de livraison).
+  if (isTransfer || isReceipt) {
     const half = (W - 16) / 2;
-    [['Origine', doc.warehouse, L], ['Destination', doc.toWarehouse, L + half + 16]].forEach(([k, w, x]) => {
+    (isTransfer ? [['Origine', doc.warehouse, L], ['Destination', doc.toWarehouse, L + half + 16]] : [['Fournisseur', { name: doc.supplier?.name, address: doc.supplier?.address }, L], ['Entrepôt de réception', doc.warehouse, L + half + 16]]).forEach(([k, w, x]) => {
       text(k.toUpperCase(), x, y, { size: 7.5, bold: true, color: GREY, width: half });
       text(w?.name || '—', x, y + 11, { size: 10, bold: true, width: half });
-      text(w?.address || 'Adresse de l\'entrepôt non renseignée', x, y + 24, { size: 9, width: half, color: w?.address ? INK : '#b45309' });
+      text(w?.address || (isTransfer ? 'Adresse de l\'entrepôt non renseignée' : ''), x, y + 24, { size: 9, width: half, color: w?.address ? INK : '#b45309' });
     });
     y += 58;
   }

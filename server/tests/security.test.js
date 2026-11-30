@@ -7,7 +7,7 @@ import { listRoutes } from './helpers_routes.js';
 
 let app, A, B, readOnly, routes;
 const c = (...a) => app.call(...a);
-const PUBLIC = new Set(['GET /api/v1/public/plans', 'GET /api/v1/health', 'GET /api/v1/health/', 'POST /api/v1/auth/register-company', 'POST /api/v1/auth/login', 'POST /api/v1/auth/refresh', 'POST /api/v1/auth/logout', 'POST /api/v1/auth/forgot-password', 'POST /api/v1/auth/reset-password',
+const PUBLIC = new Set(['GET /api/v1/public/documents/:token', 'POST /api/v1/internal/run-reminders', 'GET /api/v1/public/plans', 'GET /api/v1/health', 'GET /api/v1/health/', 'POST /api/v1/auth/register-company', 'POST /api/v1/auth/login', 'POST /api/v1/auth/refresh', 'POST /api/v1/auth/logout', 'POST /api/v1/auth/forgot-password', 'POST /api/v1/auth/reset-password',
   'POST /api/v1/auth/verify-email', 'POST /api/v1/auth/accept-invitation', 'GET /api/v1/auth/invitation', 'POST /api/v1/auth/resend-verification', 'POST /api/v1/auth/switch-company']);
 const fill = (path, id) => path.replace(/:[A-Za-z]+/g, id);
 const UUID0 = '00000000-0000-4000-8000-000000000000';
@@ -41,7 +41,7 @@ test('jeton invalide ou falsifié : 401 partout', async () => {
 test('rôle lecture seule : AUCUNE écriture métier possible (403) sur toutes les routes d\'écriture', async () => {
   const bad = [];
   for (const r of routes.filter((x) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(x.method))) {
-    if (r.path.startsWith('/api/v1/auth') || r.path.startsWith('/api/v1/platform') || /\/(preview|availability)$/.test(r.path)) continue; // les « preview » ne font que calculer des totaux, sans rien écrire
+    if (r.path.startsWith('/api/v1/auth') || r.path.startsWith('/api/v1/internal') || r.path.startsWith('/api/v1/platform') || /\/(preview|availability)$/.test(r.path)) continue; // les « preview » ne font que calculer des totaux, sans rien écrire
     if (r.path.startsWith('/api/v1/notifications')) continue; // exception voulue : chacun marque SES notifications comme lues et règle SES préférences (aucune donnée métier ; isolation vérifiée dans notifications.test.js)
     const res = await c(r.method, fill(rel(r), UUID0), { token: readOnly.token, body: {} });
     if (res.status !== 403) bad.push(`${r.method} ${r.path} -> ${res.status}`);

@@ -311,7 +311,7 @@ export function PurchaseView({ kind }) {
   const btn = (key, icon, label, fn, { variant = 'secondary', ok } = {}) => <Button key={key} variant={variant} loading={busy === key} onClick={() => run(key, fn, ok)}>{icon} {label}</Button>;
   const modalBtn = (key, icon, label, variant = 'secondary') => <Button key={key} variant={variant} onClick={() => { setReason(''); setModal(key); }}>{icon} {label}</Button>;
   const actions = [];
-  if (kind === 'order') actions.push(<Button key="pdf" variant="secondary" onClick={() => downloadCsv(`${cfg.api}/${id}/pdf`, undefined, `${doc.number ?? 'brouillon'}.pdf`).catch((e) => setNotice({ tone: 'error', text: errorMessage(e) }))}><Download size={16} aria-hidden /> PDF</Button>);
+  if (kind === 'order' || kind === 'receipt') actions.push(<Button key="pdf" variant="secondary" onClick={() => downloadCsv(`${cfg.api}/${id}/pdf`, undefined, `${doc.number ?? 'brouillon'}.pdf`).catch((e) => setNotice({ tone: 'error', text: errorMessage(e) }))}><Download size={16} aria-hidden /> PDF</Button>);
   if (kind === 'order') {
     if (draft && can('purchase.write')) actions.push(<Button key="edit" variant="secondary" onClick={() => navigate(`${cfg.base}/${id}/edit`)}><Pencil size={16} aria-hidden /> Modifier</Button>);
     if (draft && can('purchase.validate')) actions.push(btn('confirm', <CheckCircle2 size={16} aria-hidden />, 'Confirmer la commande', () => api.post(`${cfg.api}/${id}/confirm`), { variant: 'primary', ok: 'Commande confirmée : numéro attribué' }));

@@ -56,7 +56,7 @@ export async function moveStock(conn, { companyId, userId, allowNegative }, item
     if (q === 0n) throw new HttpError(422, 'INVALID_QUANTITY', 'Quantité nulle');
     const whAfter = toScaled(lv.quantity, Q) + q;
     if (whAfter < 0n && !allowNegative) {
-      throw new HttpError(409, 'STOCK_INSUFFICIENT', `Stock insuffisant pour « ${st.p.name} » : disponible ${fromScaled(toScaled(lv.quantity, Q), Q)}, demandé ${fromScaled(-q, Q)}`, { productId: it.publicProductId ?? null, available: fromScaled(toScaled(lv.quantity, Q), Q) });
+      throw new HttpError(409, 'STOCK_INSUFFICIENT', `Stock insuffisant pour « ${st.p.name} » : disponible ${fromScaled(toScaled(lv.quantity, Q), Q)}, demandé ${fromScaled(-q, Q)} (réglage « Autoriser le stock négatif » désactivé : Paramètres, Facturation)`, { productId: it.publicProductId ?? null, available: fromScaled(toScaled(lv.quantity, Q), Q) });
     }
     let unit; const transfer = it.kind === 'transfer_in' || it.kind === 'transfer_out';
     if (q > 0n && !transfer) {

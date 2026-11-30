@@ -125,6 +125,8 @@ export default function vouchersRouter(type) {
       if (cur.date_s > todayTunis()) throw new HttpError(422, 'FUTURE_DATE', 'La date du bon est dans le futur');
       const [wh] = [await findWarehouse(conn, req.auth.companyId, cur.wh_pid)];
       const to = cur.to_pid ? await findWarehouse(conn, req.auth.companyId, cur.to_pid) : null;
+      // Un bon de transfert est un document de transport : l'adresse exacte des deux entrepôts est obligatoire (contrôle routier).
+      if (type === 'transfer') for (const w of [wh, to]) if (!String(w.address ?? '').trim()) throw new HttpError(422, 'WAREHOUSE_ADDRESS_REQUIRED', `L'adresse de l'entrepôt « ${w.name} » est obligatoire pour valider un bon de transfert : renseignez-la dans la fiche de l'entrepôt (Stock, Entrepôts)`);
       const [lines] = await conn.query('SELECT l.*, p.purchase_price FROM stock_voucher_lines l JOIN products p ON p.id = l.product_id WHERE l.voucher_id = ? ORDER BY l.position', [cur.id]);
       if (!lines.length) throw new HttpError(422, 'EMPTY_DOCUMENT', 'Aucune ligne');
       const series = cur.date_s.slice(0, 4);

@@ -10,6 +10,7 @@ import { asyncHandler } from '../../middlewares/asyncHandler.js';
 import { requirePermission } from '../../middlewares/auth.js';
 import { validate } from '../../middlewares/validate.js';
 import { idParam } from './common.js';
+import { attachShareRoutes } from './share-links.js';
 
 const MAX_PER_HOUR = 50;
 const email = z.string().trim().toLowerCase().email('Adresse e-mail invalide').max(190);
@@ -33,6 +34,7 @@ export function defaultEmail({ label, doc, company }) {
 
 // cfg : { type, perm, label ('Devis'|'Facture'|...), entity (table d'audit), fetchDoc(conn, companyId, publicId), render(doc, companyId), assertSendable(doc), afterSent?(conn, doc, auth) }
 export function attachEmailRoutes(router, cfg) {
+  attachShareRoutes(router, cfg); // lien public temporaire du PDF (WhatsApp)
   router.post('/:id/send', requirePermission(`${cfg.perm}.write`), validate({ params: idParam, body: sendBody }), asyncHandler(async (req, res) => {
     const doc = await cfg.fetchDoc(pool, req.auth.companyId, req.params.id);
     cfg.assertSendable(doc);

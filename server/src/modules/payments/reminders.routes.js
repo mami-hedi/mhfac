@@ -15,13 +15,13 @@ import { todayTunis } from '../sales/common.js';
 
 const router = Router();
 router.use(authenticate);
-const BAL = "(d.net_payable - d.paid_amount - (SELECT COALESCE(SUM(cn.net_payable),0) FROM invoices cn WHERE cn.credited_invoice_id = d.id AND cn.kind = 'credit_note' AND cn.status = 'issued'))";
+export const BAL = "(d.net_payable - d.paid_amount - (SELECT COALESCE(SUM(cn.net_payable),0) FROM invoices cn WHERE cn.credited_invoice_id = d.id AND cn.kind = 'credit_note' AND cn.status = 'issued'))";
 const fmt = (v, cur) => `${new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 }).format(Number(v)).replace(/[  ]/g, ' ')} ${cur}`;
 const frDate = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 const clean = (s) => s.replace(/[\r\n]+/g, ' ');
 const MIN_DELAY_H = 24;
 
-async function overdueRows(companyId, clientPublicId) {
+export async function overdueRows(companyId, clientPublicId) {
   const [rows] = await pool.query(
     `SELECT d.public_id, d.number, d.currency, DATE_FORMAT(d.due_date,'%Y-%m-%d') AS due, DATEDIFF(?, d.due_date) AS days_late, ${BAL} AS balance,
             c.id AS client_id, c.public_id AS client_pid, c.name AS client_name, c.email AS client_email
@@ -82,10 +82,10 @@ router.post('/send', requirePermission('payment.write'), validate({ body: sendBo
 }));
 
 router.get('/history', requirePermission('payment.read'), validate({ query: z.object({ clientId: z.string().uuid().optional() }) }), asyncHandler(async (req, res) => {
-  const [rows] = await pool.query(`SELECT r.recipients, r.subject, r.invoice_numbers, r.total_due, r.currency, r.status, r.error, r.created_at, c.name AS client_name, c.public_id AS client_pid, u.full_name
+  const [rows] = await pool.query(`SELECT r.recipients, r.subject, r.invoice_numbers, r.total_due, r.currency, r.status, r.source, r.error, r.created_at, c.name AS client_name, c.public_id AS client_pid, u.full_name
       FROM payment_reminders r JOIN clients c ON c.id = r.client_id LEFT JOIN users u ON u.id = r.sent_by
      WHERE r.company_id = ? ${req.query.clientId ? 'AND c.public_id = ?' : ''} ORDER BY r.id DESC LIMIT 100`, [req.auth.companyId, ...(req.query.clientId ? [req.query.clientId] : [])]);
-  res.json({ data: rows.map((r) => ({ client: { id: r.client_pid, name: r.client_name }, to: r.recipients, subject: r.subject, invoices: r.invoice_numbers, total: r.total_due, currency: r.currency, status: r.status, error: r.error, at: r.created_at, by: r.full_name })) });
+  res.json({ data: rows.map((r) => ({ client: { id: r.client_pid, name: r.client_name }, to: r.recipients, subject: r.subject, invoices: r.invoice_numbers, total: r.total_due, currency: r.currency, status: r.status, source: r.source, error: r.error, at: r.created_at, by: r.full_name })) });
 }));
 
 export default router;

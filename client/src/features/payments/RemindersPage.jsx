@@ -7,6 +7,32 @@ import { fmtDate, fmtMoney } from '../sales/shared.jsx';
 
 const field = 'block w-full rounded-md border border-slate-300 px-3 py-2 text-sm';
 
+// Relances automatiques : désactivées par défaut ; chaque société choisit son rythme. L'envoi se fait côté serveur (heures ouvrables de Tunis, e-mail du client, journalisé).
+function AutoReminders() {
+  const { can } = useAuth();
+  const [cfg, setCfg] = useState(null); const [err, setErr] = useState(''); const [ok, setOk] = useState(''); const [busy, setBusy] = useState(false);
+  useEffect(() => { api.get('/companies/current/settings').then((r) => setCfg(r.data.data.reminders)).catch(() => setCfg(null)); }, []);
+  if (!cfg) return null;
+  const write = can('settings.write');
+  const set = (k, v) => { setCfg((c) => ({ ...c, [k]: v })); setOk(''); };
+  const save = async () => {
+    setBusy(true); setErr('');
+    try { const r = await api.patch('/companies/current/settings', { reminders: { auto: cfg.auto, firstAfterDays: Number(cfg.firstAfterDays), repeatEveryDays: Number(cfg.repeatEveryDays), maxCount: Number(cfg.maxCount) } }); setCfg(r.data.data.reminders); setOk('Réglage enregistré.'); } catch (e) { setErr(errorMessage(e)); }
+    setBusy(false);
+  };
+  const num = (k, label, max) => <label className="text-sm"><span className="mb-1 block text-slate-700">{label}</span><input type="number" min="1" max={max} disabled={!write || !cfg.auto} value={cfg[k]} onChange={(e) => set(k, e.target.value)} className="w-24 rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-50" /></label>;
+  return (
+    <Card className="mb-4 p-4">
+      <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" disabled={!write} checked={cfg.auto} onChange={(e) => set('auto', e.target.checked)} /><span><span className="font-medium">Relances automatiques des factures impayées</span><span className="block text-xs text-slate-500">Un e-mail de rappel est envoyé automatiquement à l'adresse du client (clients sans e-mail ignorés), en journée (8 h – 18 h, heure de Tunis). Désactivé par défaut ; chaque envoi apparaît dans l'historique avec la mention « auto ».</span></span></label>
+      <div className="mt-3 flex flex-wrap items-end gap-4 pl-6">
+        {num('firstAfterDays', '1re relance après (jours de retard)', 90)}{num('repeatEveryDays', 'Puis tous les (jours)', 90)}{num('maxCount', 'Maximum de relances', 10)}
+        {write && <Button loading={busy} onClick={save}>Enregistrer</Button>}
+      </div>
+      <div className="mt-2 pl-6"><Alert tone="error">{err}</Alert><Alert tone="success">{ok}</Alert></div>
+    </Card>
+  );
+}
+
 export default function RemindersPage() {
   const { can } = useAuth();
   const [state, setState] = useState({ loading: true }); const [history, setHistory] = useState([]); const [send, setSend] = useState(null);
@@ -26,6 +52,7 @@ export default function RemindersPage() {
     <>
       <PageHeader title="Relances clients" subtitle="Factures émises dont l'échéance est dépassée et dont le solde reste dû. Chaque relance est journalisée ; une seule relance par client toutes les 24 h, sauf confirmation explicite." />
       <div className="mb-4"><Alert tone="success" onClose={() => setNotice('')}>{notice}</Alert></div>
+      <AutoReminders />
       <Card>
         {state.loading ? <Spinner /> : state.error ? <div className="p-4"><Alert tone="error">{state.error}</Alert></div> : state.rows.length === 0 ? <EmptyState icon={BellRing} title="Aucune facture en retard">Toutes vos factures échues sont réglées.</EmptyState> : (
           <div className="divide-y divide-slate-100">{state.rows.map((g) => (
@@ -42,7 +69,7 @@ export default function RemindersPage() {
       {history.length > 0 && (
         <Card className="mt-4"><div className="border-b border-slate-200 p-4 text-sm font-medium">Historique des relances</div>
           <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm"><tbody className="divide-y divide-slate-100">{history.map((h, k) => (
-            <tr key={k}><td className="px-4 py-2">{fmtDate(String(h.at).slice(0, 10))}</td><td className="px-4 py-2">{h.client.name}</td><td className="px-4 py-2 text-xs text-slate-500">{h.invoices}</td><td className="px-4 py-2 text-right tabular-nums">{fmtMoney(h.total, h.currency)}</td><td className="px-4 py-2"><Badge tone={h.status === 'sent' ? 'green' : 'red'}>{h.status === 'sent' ? 'Envoyée' : 'Échec'}</Badge></td></tr>))}</tbody></table></div></Card>
+            <tr key={k}><td className="px-4 py-2">{fmtDate(String(h.at).slice(0, 10))}</td><td className="px-4 py-2">{h.client.name}</td><td className="px-4 py-2 text-xs text-slate-500">{h.invoices}</td><td className="px-4 py-2 text-right tabular-nums">{fmtMoney(h.total, h.currency)}</td><td className="px-4 py-2"><Badge tone={h.status === 'sent' ? 'green' : 'red'}>{h.status === 'sent' ? 'Envoyée' : 'Échec'}</Badge>{h.source === 'auto' && <span className="ml-1 text-xs text-slate-500">auto</span>}</td></tr>))}</tbody></table></div></Card>
       )}
       {send && (
         <Modal title={`Relancer ${send.client.name}`} onClose={() => setSend(null)}>

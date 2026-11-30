@@ -36,6 +36,7 @@ const schema = z.object({
   TRIAL_DAYS: z.coerce.number().int().min(0).max(90).default(14), // essai gratuit offert à chaque nouvelle entreprise (0 = pas d'essai)
   TRIAL_REMINDER_DAY: z.coerce.number().int().min(1).max(89).default(12), // jour de l'essai (depuis l'inscription) où l'e-mail de rappel est envoyé
   PLATFORM_ALERT_EMAIL: z.preprocess((v) => (v === '' ? undefined : v), z.string().email().optional()), // e-mail du propriétaire de la plateforme : alerte à chaque déclaration de virement (sinon : e-mail de contact des coordonnées bancaires)
+  CRON_SECRET: z.string().min(24, 'CRON_SECRET: 24 caractères minimum').optional(), // jeton d'un déclencheur externe (POST /internal/run-reminders) ; à saisir uniquement dans les variables d'environnement de Render
   RECURRING_SCHEDULER: z.enum(['on', 'off']).default('on'),
   SCAN_MAX_MB: z.coerce.number().positive().max(15).default(8),
   SCAN_HOURLY_LIMIT: z.coerce.number().int().positive().default(30),

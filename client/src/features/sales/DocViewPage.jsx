@@ -48,16 +48,30 @@ export function normalizeWhatsapp(raw) {
   return /^[1-9]\d{7,14}$/.test(d) ? d : null;
 }
 
-// Envoi par WhatsApp : ouvre la conversation (wa.me) avec un message prêt ; le PDF se joint à la main (aucune API WhatsApp Business, rien n'est envoyé par le serveur).
+// Envoi par WhatsApp : ouvre la conversation (wa.me) avec un message prêt. Le PDF ne peut pas être joint automatiquement (aucune API WhatsApp Business) :
+// on insère à la place un lien public TEMPORAIRE (révocable) vers le PDF, créé côté serveur.
 export function WhatsappModal({ doc, cfg, companyName, onClose, onPdf }) {
   const label = cfg.one;
   const [phone, setPhone] = useState(doc.client.phone ?? '');
   const [text, setText] = useState(`Bonjour ${doc.client.name},\n\nVeuillez trouver notre ${label} N° ${doc.number} d'un montant de ${fmtMoney(doc.totalTtc, doc.currency ?? 'TND')} TTC.\n\nCordialement,\n${companyName ?? ''}`.trim());
   const [error, setError] = useState('');
-  const open = () => {
+  const [withLink, setWithLink] = useState(true); const [days, setDays] = useState('7'); const [busy, setBusy] = useState(false);
+  const open = async () => {
     const n = normalizeWhatsapp(phone);
     if (!n) { setError('Numéro invalide. Exemple : 98 123 456 (Tunisie) ou +33 6 12 34 56 78.'); return; }
-    window.open(`https://wa.me/${n}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer'); onClose();
+    const win = window.open('', '_blank'); // ouvert tout de suite (clic de l'utilisateur) pour ne pas être bloqué par le navigateur
+    if (win) win.opener = null;
+    let msg = text;
+    try {
+      if (withLink) {
+        setBusy(true);
+        const l = (await api.post(`${cfg.api}/${doc.id}/share-link`, { days: Number(days) })).data.data;
+        msg = `${text}\n\nPDF (lien valable jusqu'au ${fmtDate(l.expiresAt)}) :\n${l.url}`;
+      }
+    } catch (e) { if (win) win.close(); setError(errorMessage(e)); setBusy(false); return; }
+    const url = `https://wa.me/${n}?text=${encodeURIComponent(msg)}`;
+    if (win) win.location.href = url; else window.open(url, '_blank', 'noopener,noreferrer');
+    onClose();
   };
   return (
     <Modal title={`Envoyer ${doc.number} sur WhatsApp`} onClose={onClose} size="lg">
@@ -65,8 +79,12 @@ export function WhatsappModal({ doc, cfg, companyName, onClose, onPdf }) {
         <Alert tone="error">{error}</Alert>
         <div><label htmlFor="wa-phone" className="mb-1 block text-sm font-medium">Numéro WhatsApp du client *</label><input id="wa-phone" type="tel" inputMode="tel" value={phone} autoFocus placeholder="98 123 456 ou +33 6 12 34 56 78" onChange={(e) => { setPhone(e.target.value); setError(''); }} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" /><p className="mt-1 text-xs text-slate-500">Sans indicatif, le numéro est considéré comme tunisien (+216).</p></div>
         <div><label htmlFor="wa-msg" className="mb-1 block text-sm font-medium">Message</label><textarea id="wa-msg" rows={6} value={text} maxLength={1500} onChange={(e) => setText(e.target.value)} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" /></div>
-        <Alert tone="info">WhatsApp s'ouvre avec le message prêt, mais le PDF ne peut pas être joint automatiquement : téléchargez-le puis ajoutez-le dans la conversation avec le trombone.</Alert>
-        <div className="flex flex-wrap justify-end gap-2"><Button variant="secondary" onClick={onClose}>Annuler</Button><Button variant="secondary" onClick={onPdf}><Download size={16} aria-hidden /> Télécharger le PDF</Button><Button onClick={open}><MessageCircle size={16} aria-hidden /> Ouvrir WhatsApp</Button></div>
+        <div className="rounded-md border border-slate-200 p-3 text-sm">
+          <label className="flex items-start gap-2"><input type="checkbox" checked={withLink} onChange={(e) => setWithLink(e.target.checked)} className="mt-1" /><span><span className="font-medium">Ajouter un lien de téléchargement du PDF</span><span className="block text-xs text-slate-500">WhatsApp ne permet pas de joindre le fichier automatiquement. Le client ouvre le lien pour voir ou télécharger le PDF ; toute personne disposant du lien peut le voir jusqu'à son expiration.</span></span></label>
+          {withLink && <div className="mt-2 flex items-center gap-2 pl-6"><label htmlFor="wa-days" className="text-xs text-slate-600">Valable</label><select id="wa-days" value={days} onChange={(e) => setDays(e.target.value)} className="rounded-md border border-slate-300 px-2 py-1 text-sm">{[['1', '1 jour'], ['3', '3 jours'], ['7', '7 jours'], ['15', '15 jours'], ['30', '30 jours']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>}
+          {!withLink && <p className="mt-2 pl-6 text-xs text-slate-500">Sans lien : téléchargez le PDF puis ajoutez-le dans la conversation avec le trombone.</p>}
+        </div>
+        <div className="flex flex-wrap justify-end gap-2"><Button variant="secondary" onClick={onClose}>Annuler</Button><Button variant="secondary" onClick={onPdf}><Download size={16} aria-hidden /> Télécharger le PDF</Button><Button onClick={open} disabled={busy}><MessageCircle size={16} aria-hidden /> {busy ? 'Création du lien…' : 'Ouvrir WhatsApp'}</Button></div>
       </div>
     </Modal>
   );

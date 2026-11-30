@@ -3,6 +3,7 @@ import { env } from './config/env.js';
 import { pool } from './config/db.js';
 import { startRecurringScheduler } from './modules/sales/recurring.service.js';
 import { startTrialReminderScheduler } from './modules/subscription/trial-reminders.js';
+import { startAutoReminderScheduler } from './modules/payments/reminders.auto.js';
 import { startNotificationScheduler } from './modules/notifications/notifications.service.js';
 
 const log = (level, msg, extra = {}) => (level === 'error' ? console.error : console.log)(JSON.stringify({ level, msg, ...extra }));
@@ -17,7 +18,8 @@ const schedulersOn = env.NODE_ENV !== 'test' && env.RECURRING_SCHEDULER === 'on'
 const stopRecurring = schedulersOn ? startRecurringScheduler() : null;
 const stopReminders = schedulersOn ? startTrialReminderScheduler() : null;
 const stopNotifs = schedulersOn ? startNotificationScheduler() : null;
-const stopScheduler = () => { stopRecurring?.(); stopReminders?.(); stopNotifs?.(); };
+const stopAuto = schedulersOn ? startAutoReminderScheduler() : null;
+const stopScheduler = () => { stopAuto?.(); stopRecurring?.(); stopReminders?.(); stopNotifs?.(); };
 
 // Arrêt propre : on cesse d'accepter des requêtes, on laisse finir celles en cours (10 s max), puis on ferme la base.
 let stopping = false;

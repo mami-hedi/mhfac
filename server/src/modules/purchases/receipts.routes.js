@@ -17,6 +17,7 @@ import { clientSnapshot, companySnapshot, history, idParam, loadLines, qtySchema
 import { ensureDefaultWarehouse, findWarehouse, moveStock, reverseSource } from '../stock/stock.service.js';
 import { receivedByLine } from './orders.routes.js';
 import { receiptUnitCost } from './common.js';
+import { renderStockVoucherPdf } from '../stock/voucher-pdf.js';
 
 const router = Router();
 router.use(authenticate);
@@ -31,7 +32,7 @@ const parse = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
 
 async function findReceipt(conn, companyId, publicId, { forUpdate = false } = {}) {
   const [[r]] = await conn.query(
-    `SELECT r.*, DATE_FORMAT(r.receipt_date,'%Y-%m-%d') AS receipt_date_s, s.public_id AS supplier_pid, o.public_id AS order_pid, o.number AS order_number, pi.public_id AS src_inv_pid, pi.number AS src_inv_number, w.public_id AS wh_pid, w.name AS wh_name
+    `SELECT r.*, DATE_FORMAT(r.receipt_date,'%Y-%m-%d') AS receipt_date_s, s.public_id AS supplier_pid, o.public_id AS order_pid, o.number AS order_number, pi.public_id AS src_inv_pid, pi.number AS src_inv_number, w.public_id AS wh_pid, w.name AS wh_name, w.address AS wh_addr
      FROM purchase_receipts r JOIN suppliers s ON s.id = r.supplier_id LEFT JOIN purchase_orders o ON o.id = r.order_id LEFT JOIN purchase_invoices pi ON pi.id = r.source_invoice_id LEFT JOIN warehouses w ON w.id = r.warehouse_id
      WHERE r.company_id = ? AND r.public_id = ? ${forUpdate ? 'FOR UPDATE' : ''}`, [companyId, publicId]);
   if (!r) throw new HttpError(404, 'NOT_FOUND', 'Réception introuvable');
@@ -46,7 +47,7 @@ async function dto(conn, companyId, publicId) {
   const [mv] = await conn.query("SELECT kind, quantity, unit_cost FROM stock_movements WHERE company_id = ? AND source_type = 'purchase_receipt' AND source_id = ? ORDER BY id", [companyId, r.public_id]);
   return {
     id: r.public_id, number: r.number, status: r.status, supplierId: r.supplier_pid, supplierName: snap.name, supplier: snap, client: snap, company: r.company_snapshot ? parse(r.company_snapshot) : null,
-    order: r.order_pid ? { id: r.order_pid, number: r.order_number } : null, sourceInvoice: r.src_inv_pid ? { id: r.src_inv_pid, number: r.src_inv_number } : null, warehouse: r.wh_pid ? { id: r.wh_pid, name: r.wh_name } : null, receiptDate: r.receipt_date_s, supplierRef: r.supplier_ref, vehiclePlate: r.vehicle_plate, notes: r.notes, cancelReason: r.cancel_reason,
+    order: r.order_pid ? { id: r.order_pid, number: r.order_number } : null, sourceInvoice: r.src_inv_pid ? { id: r.src_inv_pid, number: r.src_inv_number } : null, warehouse: r.wh_pid ? { id: r.wh_pid, name: r.wh_name, address: r.wh_addr } : null, receiptDate: r.receipt_date_s, supplierRef: r.supplier_ref, vehiclePlate: r.vehicle_plate, notes: r.notes, cancelReason: r.cancel_reason,
     lines: lines.map((l) => ({ id: l.id, orderLineId: l.order_line_id, position: l.position, description: l.description, quantity: l.quantity, unit: l.unit })),
     invoice: inv ? { id: inv.public_id, number: inv.number, status: inv.status } : null, stockMovements: mv.length, createdAt: r.created_at,
   };
@@ -69,6 +70,15 @@ router.get(['/', '/export'], requirePermission('purchase_receipt.read'), validat
     meta: { page: q.page, limit: q.limit, total, pages: Math.max(1, Math.ceil(total / q.limit)) } });
 }));
 router.get('/:id', requirePermission('purchase_receipt.read'), validate({ params: idParam }), asyncHandler(async (req, res) => { res.json({ data: await dto(pool, req.auth.companyId, req.params.id) }); }));
+// PDF du bon de réception : document de manutention (quantités, fournisseur, entrepôt, signatures), aucun prix. Brouillon et annulé portent un filigrane.
+router.get('/:id/pdf', requirePermission('purchase_receipt.read'), validate({ params: idParam }), asyncHandler(async (req, res) => {
+  const d = await dto(pool, req.auth.companyId, req.params.id);
+  const buf = await renderStockVoucherPdf({ companyId: req.auth.companyId, doc: {
+    type: 'receipt', number: d.number, status: d.status, date: d.receiptDate, supplier: d.supplier, supplierRef: d.supplierRef, vehiclePlate: d.vehiclePlate, warehouse: d.warehouse,
+    sourceRef: d.order?.number ?? (d.sourceInvoice ? `Facture ${d.sourceInvoice.number ?? ''}`.trim() : null), notes: d.notes, cancelReason: d.cancelReason,
+    lines: d.lines.map((l) => ({ name: l.description, unit: l.unit, quantity: l.quantity })) } });
+  res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${String(d.number ?? 'BR-brouillon').replace(/[^\w.-]+/g, '_')}.pdf"` }).send(buf);
+}));
 router.get('/:id/history', requirePermission('purchase_receipt.read'), validate({ params: idParam }), asyncHandler(async (req, res) => {
   await findReceipt(pool, req.auth.companyId, req.params.id);
   res.json({ data: await history(req.auth.companyId, 'purchase_receipts', req.params.id) });

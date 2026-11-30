@@ -34,6 +34,8 @@ test('entrepôts : principal créé automatiquement, code unique, un seul par d�
   assert.equal(wh1.isDefault, true); assert.equal(wh1.code, 'PRINC');
   const r = await c('POST', '/stock/warehouses', { token: A.token, body: { code: 'sfax', name: 'Dépôt Sfax' } });
   assert.equal(r.status, 201, r.raw); wh2 = r.body.data; assert.equal(wh2.code, 'SFAX'); assert.equal(wh2.isDefault, false);
+  // un bon de transfert exige l'adresse des deux entrepôts (document de transport) : renseignée ici pour les tests de transfert
+  await pool.query("UPDATE warehouses SET address = 'Zone industrielle, Route de Tunis, Sfax' WHERE public_id IN (?, ?)", [wh1.id, wh2.id]);
   assert.equal((await c('POST', '/stock/warehouses', { token: A.token, body: { code: 'SFAX', name: 'Doublon' } })).status, 409);
   assert.equal((await c('POST', '/stock/warehouses', { token: readOnly.token, body: { code: 'XX1', name: 'Interdit' } })).status, 403);
   assert.equal((await c('GET', '/stock/warehouses', { token: readOnly.token })).status, 200);
