@@ -1,6 +1,7 @@
 import { ZodError } from 'zod';
 import { env } from '../config/env.js';
 import { HttpError } from '../utils/httpError.js';
+import { recordError } from '../core/errorlog.js';
 
 export function notFound(req, _res, next) {
   next(new HttpError(404, 'NOT_FOUND', `Route introuvable : ${req.method} ${req.originalUrl}`));
@@ -8,7 +9,7 @@ export function notFound(req, _res, next) {
 
 // Format d'erreur unique : { error: { code, message, details } }
 // eslint-disable-next-line no-unused-vars
-export function errorHandler(err, _req, res, _next) {
+export function errorHandler(err, req, res, _next) {
   if (err instanceof ZodError) {
     return res.status(400).json({
       error: { code: 'VALIDATION_ERROR', message: 'Donnees invalides', details: err.flatten() },
@@ -34,6 +35,7 @@ export function errorHandler(err, _req, res, _next) {
     return res.status(409).json({ error: { code: 'IN_USE', message: 'Élément utilisé ailleurs : archivez-le plutôt que de le supprimer' } });
   }
   console.error(JSON.stringify({ level: 'error', msg: err.message, stack: env.isProd ? undefined : err.stack }));
+  recordError(err, { req }); // journal + alerte (meilleur effort, jamais bloquant)
   res.status(500).json({
     error: { code: 'INTERNAL_ERROR', message: env.isProd ? 'Erreur interne' : err.message },
   });

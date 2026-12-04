@@ -3,6 +3,7 @@ import { env } from './config/env.js';
 import { pool } from './config/db.js';
 import { startRecurringScheduler } from './modules/sales/recurring.service.js';
 import { startTrialReminderScheduler } from './modules/subscription/trial-reminders.js';
+import { recordError, startErrorLogPurge } from './core/errorlog.js';
 import { startAutoReminderScheduler } from './modules/payments/reminders.auto.js';
 import { startNotificationScheduler } from './modules/notifications/notifications.service.js';
 
@@ -19,7 +20,8 @@ const stopRecurring = schedulersOn ? startRecurringScheduler() : null;
 const stopReminders = schedulersOn ? startTrialReminderScheduler() : null;
 const stopNotifs = schedulersOn ? startNotificationScheduler() : null;
 const stopAuto = schedulersOn ? startAutoReminderScheduler() : null;
-const stopScheduler = () => { stopAuto?.(); stopRecurring?.(); stopReminders?.(); stopNotifs?.(); };
+const stopPurge = schedulersOn ? startErrorLogPurge() : null;
+const stopScheduler = () => { stopPurge?.(); stopAuto?.(); stopRecurring?.(); stopReminders?.(); stopNotifs?.(); };
 
 // Arrêt propre : on cesse d'accepter des requêtes, on laisse finir celles en cours (10 s max), puis on ferme la base.
 let stopping = false;
@@ -34,6 +36,6 @@ function shutdown(code = 0) {
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => shutdown(0));
 
 // Une promesse rejetée hors d'une route ne doit pas tuer le serveur pour tout le monde : on journalise et on continue.
-process.on('unhandledRejection', (reason) => log('error', 'unhandledRejection', { error: String(reason?.stack ?? reason) }));
+process.on('unhandledRejection', (reason) => { log('error', 'unhandledRejection', { error: String(reason?.stack ?? reason) }); recordError(reason instanceof Error ? reason : new Error(String(reason)), { source: 'process' }); });
 // Une exception non rattrapée laisse le processus dans un état inconnu : on journalise puis on s'arrête proprement (PM2 / systemd relance).
-process.on('uncaughtException', (err) => { log('error', 'uncaughtException', { error: String(err?.stack ?? err) }); shutdown(1); });
+process.on('uncaughtException', (err) => { log('error', 'uncaughtException', { error: String(err?.stack ?? err) }); recordError(err, { source: 'process' }).finally(() => shutdown(1)); });

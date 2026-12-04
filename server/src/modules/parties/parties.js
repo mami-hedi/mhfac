@@ -11,6 +11,7 @@ import { newPublicId } from '../../core/ids.js';
 import { nextNumber, formatCode } from '../../core/numbering.js';
 import { listQuerySchema, escapeLike, orderBy } from '../../core/list.js';
 import { parseCsv, toCsv } from '../../core/csv.js';
+import { chunk, importResult, lockCompanyForImport } from '../../core/import-helpers.js';
 
 const opt = (schema) => z.preprocess((v) => (v === '' || v === undefined ? null : v), schema.nullable());
 const text = (max) => opt(z.string().trim().max(max));
@@ -113,7 +114,10 @@ export function makePartiesModule({ table, perm, prefix, label, auditPrefix }) {
     res.send(toCsv(EXPORT_HEADERS, rows.map((r) => [r.code, r.name, r.type === 'individual' ? 'particulier' : 'entreprise', r.tax_id, r.trade_register, r.address, r.governorate, r.postal_code, r.phone, r.email, r.country, r.currency, r.payment_terms_days, r.status === 'active' ? 'actif' : 'archivé'])));
   }));
 
-  const importSchema = z.object({ csv: z.string().min(1).max(900_000), dryRun: z.boolean().default(false), skipInvalid: z.boolean().default(false) });
+  const importSchema = z.object({ csv: z.string().min(1).max(900_000), dryRun: z.boolean().default(false), skipInvalid: z.boolean().default(false), updateExisting: z.boolean().default(false) });
+  const taxKey = (t) => String(t).trim().toUpperCase();
+  const nameKey = (n, ph) => `${String(n).trim().toLowerCase()}|${String(ph).replace(/\s+/g, '')}`;
+  // Règles de doublon : matricule fiscal ; à défaut, même nom ET même téléphone (le nom seul ne suffit jamais).
   router.post('/import', requirePermission(`${perm}.write`), validate({ body: importSchema }), asyncHandler(async (req, res) => {
     let parsed;
     try { parsed = parseCsv(req.body.csv); } catch (e) { throw new HttpError(400, 'INVALID_CSV', e.message); }
@@ -123,34 +127,60 @@ export function makePartiesModule({ table, perm, prefix, label, auditPrefix }) {
     parsed.headers.forEach((h, i) => { const n = norm(h); const f = Object.keys(HEADER_ALIASES).find((k) => HEADER_ALIASES[k].includes(n)); if (f && !(f in map)) map[f] = i; });
     if (!('name' in map)) throw new HttpError(400, 'INVALID_CSV', 'Colonne « Nom » obligatoire');
 
-    const valid = []; const errors = []; const seenTax = new Set();
+    const errors = []; const rows = [];
     parsed.rows.forEach((cells, idx) => {
-      const line = idx + 2;
-      const raw = {};
+      const line = idx + 2; const raw = {};
       for (const [f, i] of Object.entries(map)) raw[f] = (cells[i] ?? '').trim();
       if (raw.type) raw.type = TYPE_ALIASES[norm(raw.type)] ?? raw.type;
       for (const k of ['type', 'country', 'currency', 'paymentTermsDays']) if (raw[k] === '') delete raw[k];
       const r = createSchema.safeParse(raw);
       if (!r.success) { errors.push({ line, message: r.error.issues.map((i) => `${i.path[0] ?? ''} : ${i.message}`).join(' ; ') }); return; }
-      if (r.data.taxId) {
-        if (seenTax.has(r.data.taxId)) { errors.push({ line, message: 'Matricule fiscal en double dans le fichier' }); return; }
-        seenTax.add(r.data.taxId);
-      }
-      valid.push({ line, data: r.data });
+      rows.push({ line, data: r.data, provided: Object.keys(raw).filter((k) => raw[k] !== '' && raw[k] != null) });
     });
 
-    const result = { total: parsed.rows.length, valid: valid.length, errors, created: 0, dryRun: req.body.dryRun };
-    if (req.body.dryRun || (errors.length && !req.body.skipInvalid)) return res.status(req.body.dryRun ? 200 : 422).json(req.body.dryRun ? { data: result } : { error: { code: 'IMPORT_HAS_ERRORS', message: 'Corrigez les lignes en erreur ou importez uniquement les lignes valides', details: result } });
+    // Existants de l'entreprise (requêtes groupées, jamais une requête par ligne)
+    const taxes = [...new Set(rows.filter((r) => r.data.taxId).map((r) => r.data.taxId))];
+    const phones = [...new Set(rows.filter((r) => !r.data.taxId && r.data.phone).map((r) => r.data.phone))];
+    const byTax = new Map(); const byName = new Map();
+    for (const part of chunk(taxes)) { const [ex] = await pool.query(`SELECT id, code, name, tax_id FROM ${table} WHERE company_id = ? AND tax_id IN (?)`, [req.auth.companyId, part]); ex.forEach((e) => byTax.set(taxKey(e.tax_id), e)); }
+    for (const part of chunk(phones)) { const [ex] = await pool.query(`SELECT id, code, name, phone FROM ${table} WHERE company_id = ? AND tax_id IS NULL AND phone IN (?)`, [req.auth.companyId, part]); ex.forEach((e) => byName.set(nameKey(e.name, e.phone), e)); }
 
+    const news = []; const duplicates = []; const seen = new Map();
+    for (const r of rows) {
+      const keys = [r.data.taxId && `t:${taxKey(r.data.taxId)}`, !r.data.taxId && r.data.phone && `n:${nameKey(r.data.name, r.data.phone)}`].filter(Boolean);
+      const first = keys.map((k) => seen.get(k)).find((x) => x != null);
+      if (first != null) { duplicates.push({ line: r.line, kind: 'file', message: `Doublon dans le fichier (même ${r.data.taxId ? 'matricule fiscal' : 'nom et téléphone'} que la ligne ${first})`, name: r.data.name }); continue; }
+      keys.forEach((k) => seen.set(k, r.line));
+      const ex = (r.data.taxId && byTax.get(taxKey(r.data.taxId))) || (!r.data.taxId && r.data.phone && byName.get(nameKey(r.data.name, r.data.phone)));
+      if (ex) { duplicates.push({ line: r.line, kind: 'existing', message: `Existe déjà : ${ex.code} — ${ex.name}`, name: r.data.name, existingId: ex.id, existingCode: ex.code, _row: r }); continue; }
+      news.push(r);
+    }
+    const publicDup = (d) => { const { _row, existingId, ...rest } = d; return rest; };
+    const preview = (extra = {}) => importResult({ total: parsed.rows.length, news: news.length, duplicates: duplicates.map(publicDup), errors, dryRun: req.body.dryRun, ...extra });
+    if (req.body.dryRun) return res.json({ data: preview() });
+
+    let created = 0; let updated = 0;
     await withTransaction(async (conn) => {
-      for (const v of valid) {
-        try { await insertOne(conn, req.auth, v.data, req.ip); result.created++; }
-        catch (e) { if (e instanceof HttpError && e.code === 'DUPLICATE_TAX_ID') errors.push({ line: v.line, message: e.message }); else throw e; }
+      await lockCompanyForImport(conn, req.auth.companyId);
+      for (const v of news) {
+        try { await insertOne(conn, req.auth, v.data, req.ip); created++; }
+        catch (e) { if (e instanceof HttpError && e.code === 'DUPLICATE_TAX_ID') duplicates.push({ line: v.line, kind: 'existing', message: e.message, name: v.data.name }); else throw e; }
       }
-      if (errors.length && !req.body.skipInvalid) throw new HttpError(422, 'IMPORT_HAS_ERRORS', 'Import annulé : lignes en doublon', { ...result, created: 0 });
-      await audit(conn, { companyId: req.auth.companyId, userId: req.auth.userId, action: `${auditPrefix}.import`, entityType: table, ip: req.ip, meta: { created: result.created, rejected: errors.length } });
+      if (req.body.updateExisting) {
+        for (const d of duplicates.filter((x) => x.kind === 'existing' && x._row)) {
+          const sets = []; const vals = [];
+          for (const k of d._row.provided) if (COLS[k] && k !== 'taxId') { sets.push(`${COLS[k]} = ?`); vals.push(d._row.data[k] ?? null); }
+          if (!sets.length) continue;
+          await conn.query(`UPDATE ${table} SET ${sets.join(', ')} WHERE id = ? AND company_id = ?`, [...vals, d.existingId, req.auth.companyId]);
+          d.updated = true; updated++;
+        }
+      }
+      await audit(conn, { companyId: req.auth.companyId, userId: req.auth.userId, action: `${auditPrefix}.import`, entityType: table, ip: req.ip, meta: { created, updated, duplicates: duplicates.length, rejected: errors.length } });
     });
-    res.status(201).json({ data: result });
+    const out = preview({ created, updated });
+    out.duplicates = duplicates.map((d) => ({ ...publicDup(d), ...(d.updated ? { updated: true } : {}) }));
+    out.duplicateCount = duplicates.length; out.ignored = duplicates.length - updated;
+    res.status(201).json({ data: out });
   }));
 
   router.post('/', requirePermission(`${perm}.write`), validate({ body: createSchema }), asyncHandler(async (req, res) => {

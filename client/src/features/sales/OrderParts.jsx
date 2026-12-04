@@ -9,12 +9,12 @@ const field = 'block w-full rounded-md border border-slate-300 px-3 py-2 text-sm
 // Création d'un bon de livraison : quantités par ligne, plafonnées au reste à livrer (contrôle final côté serveur).
 export function DeliveryModal({ order, onClose, onDone }) {
   const [date, setDate] = useState(todayIso()); const [address, setAddress] = useState(order.client.address ?? ''); const [notes, setNotes] = useState(''); const [plate, setPlate] = useState(''); const [showPrices, setShowPrices] = useState(false);
-  const [qty, setQty] = useState(() => Object.fromEntries(order.lines.map((l) => [l.id, Number(l.deliverableQuantity) > 0 ? String(Number(l.deliverableQuantity)) : '0'])));
+  const [qty, setQty] = useState(() => Object.fromEntries(order.lines.filter((l) => !l.isService).map((l) => [l.id, Number(l.deliverableQuantity) > 0 ? String(Number(l.deliverableQuantity)) : '0'])));
   const [warehouses, setWarehouses] = useState([]); const [wh, setWh] = useState('');
   useEffect(() => { api.get('/stock/warehouses').then((r) => { const a = r.data.data.filter((w) => w.status === 'active'); setWarehouses(a); setWh(a.find((w) => w.isDefault)?.id ?? a[0]?.id ?? ''); }).catch(() => {}); }, []);
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   const submit = async () => {
-    const lines = order.lines.filter((l) => Number(qty[l.id]) > 0).map((l) => ({ orderLineId: l.id, quantity: qty[l.id] }));
+    const lines = order.lines.filter((l) => !l.isService && Number(qty[l.id]) > 0).map((l) => ({ orderLineId: l.id, quantity: qty[l.id] }));
     if (!lines.length) { setError('Indiquez au moins une quantité à livrer.'); return; }
     setBusy(true); setError('');
     try { onDone((await api.post('/delivery-notes', { orderId: order.id, warehouseId: wh || undefined, deliveryDate: date, deliveryAddress: address || null, vehiclePlate: plate.trim() || null, showPrices, notes: notes || null, lines })).data.data); } catch (e) { setError(errorMessage(e)); setBusy(false); }
@@ -30,7 +30,7 @@ export function DeliveryModal({ order, onClose, onDone }) {
           <div><label htmlFor="bl-plate" className="mb-1 block text-sm font-medium">Matricule du véhicule</label><input id="bl-plate" value={plate} maxLength={20} placeholder="Ex. 123 TUN 4567" onChange={(e) => setPlate(e.target.value)} className={field} /></div>
         </div>
         <table className="w-full text-sm"><thead className="text-left text-xs uppercase text-slate-500"><tr><th className="py-2">Désignation</th><th className="py-2 text-right">Commandé</th><th className="py-2 text-right">Reste à livrer</th><th className="py-2 text-right">À livrer</th></tr></thead>
-          <tbody className="divide-y divide-slate-100">{order.lines.map((l) => (
+          <tbody className="divide-y divide-slate-100">{order.lines.filter((l) => !l.isService).map((l) => (
             <tr key={l.id}><td className="py-2">{l.description}</td><td className="py-2 text-right tabular-nums">{Number(l.quantity)}</td><td className="py-2 text-right tabular-nums">{Number(l.deliverableQuantity)}</td>
               <td className="py-2 text-right"><input aria-label={`Quantité à livrer ligne ${l.position}`} disabled={Number(l.deliverableQuantity) <= 0} value={qty[l.id]} onChange={(e) => setQty({ ...qty, [l.id]: e.target.value })} inputMode="decimal" className="w-24 rounded-md border border-slate-300 px-2 py-1 text-right tabular-nums" /></td></tr>
           ))}</tbody></table>

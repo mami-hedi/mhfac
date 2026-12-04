@@ -12,6 +12,7 @@ import { decimalField } from '../../core/money.js';
 import { resolveRef } from '../../core/refs.js';
 import { listQuerySchema, escapeLike, orderBy } from '../../core/list.js';
 import { parseCsv, toCsv } from '../../core/csv.js';
+import { chunk, importResult, lockCompanyForImport } from '../../core/import-helpers.js';
 
 const opt = (schema) => z.preprocess((v) => (v === '' || v === undefined ? null : v), schema.nullable());
 const fields = {
@@ -129,7 +130,8 @@ const ALIASES = { sku: ['sku', 'reference', 'ref'], barcode: ['codebarres', 'cod
   salePrice: ['prixdeventeht', 'prixventeht', 'prixvente', 'saleprice'], purchasePrice: ['prixdachatht', 'prixachatht', 'prixachat', 'purchaseprice'], unit: ['unite', 'unit'], tax: ['tva', 'taxe', 'tax'], trackStock: ['suividestock', 'trackstock', 'stock'], threshold: ['seuildalerte', 'seuil'] };
 const YES = new Set(['oui', 'yes', '1', 'true', 'x']);
 
-const importSchema = z.object({ csv: z.string().min(1).max(900_000), dryRun: z.boolean().default(false), skipInvalid: z.boolean().default(false) });
+const importSchema = z.object({ csv: z.string().min(1).max(900_000), dryRun: z.boolean().default(false), skipInvalid: z.boolean().default(false), updateExisting: z.boolean().default(false) });
+// Règles de doublon : SKU (s'il est renseigné) ou code-barres (s'il est renseigné), dans l'entreprise. Le nom n'est JAMAIS un critère.
 router.post('/import', requirePermission('product.write'), validate({ body: importSchema }), asyncHandler(async (req, res) => {
   let parsed;
   try { parsed = parseCsv(req.body.csv); } catch (e) { throw new HttpError(400, 'INVALID_CSV', e.message); }
@@ -142,7 +144,7 @@ router.post('/import', requirePermission('product.write'), validate({ body: impo
   const [cats] = await pool.query('SELECT public_id, name FROM product_categories WHERE company_id = ?', [req.auth.companyId]);
   const [taxes] = await pool.query('SELECT public_id, name, rate, is_active FROM tax_rates WHERE company_id = ?', [req.auth.companyId]);
   const catByName = new Map(cats.map((c) => [c.name.toLowerCase(), c.public_id]));
-  const valid = []; const errors = []; const seen = new Set();
+  const errors = []; const rows = [];
   parsed.rows.forEach((cells, idx) => {
     const line = idx + 2; const g = (k) => (k in map ? (cells[map[k]] ?? '').trim() : '');
     const issues = []; const raw = { sku: g('sku'), barcode: g('barcode'), name: g('name'), description: g('description'), unit: g('unit') || undefined, salePrice: g('salePrice') || '0', purchasePrice: g('purchasePrice'), stockAlertThreshold: g('threshold') };
@@ -155,30 +157,72 @@ router.post('/import', requirePermission('product.write'), validate({ body: impo
     }
     const r = createSchema.safeParse(raw);
     if (!r.success) issues.push(...r.error.issues.map((i) => `${i.path[0]} : ${i.message}`));
-    for (const key of [r.data?.sku && `sku:${r.data.sku}`, r.data?.barcode && `bc:${r.data.barcode}`]) {
-      if (key) { if (seen.has(key)) issues.push('SKU ou code-barres en double dans le fichier'); seen.add(key); }
-    }
-    if (issues.length) errors.push({ line, message: issues.join(' ; ') }); else valid.push({ line, data: r.data, category: g('category') });
+    if (issues.length) errors.push({ line, message: issues.join(' ; ') });
+    else rows.push({ line, data: r.data, category: g('category'), provided: { description: g('description') !== '', salePrice: g('salePrice') !== '', purchasePrice: g('purchasePrice') !== '', unit: g('unit') !== '', tax: tx !== '', category: g('category') !== '', threshold: g('threshold') !== '' } });
   });
-  const result = { total: parsed.rows.length, valid: valid.length, errors, created: 0, dryRun: req.body.dryRun };
-  if (req.body.dryRun) return res.json({ data: result });
-  if (errors.length && !req.body.skipInvalid) return res.status(422).json({ error: { code: 'IMPORT_HAS_ERRORS', message: 'Corrigez les lignes en erreur ou importez uniquement les lignes valides', details: result } });
 
+  // Existants de l'entreprise (requêtes groupées)
+  const skus = [...new Set(rows.map((r) => r.data.sku).filter(Boolean))]; const bcs = [...new Set(rows.map((r) => r.data.barcode).filter(Boolean))];
+  const bySku = new Map(); const byBc = new Map();
+  for (const part of chunk(skus)) { const [ex] = await pool.query('SELECT id, sku, barcode, name FROM products WHERE company_id = ? AND sku IN (?)', [req.auth.companyId, part]); ex.forEach((e) => bySku.set(String(e.sku).toLowerCase(), e)); }
+  for (const part of chunk(bcs)) { const [ex] = await pool.query('SELECT id, sku, barcode, name FROM products WHERE company_id = ? AND barcode IN (?)', [req.auth.companyId, part]); ex.forEach((e) => byBc.set(String(e.barcode).toLowerCase(), e)); }
+
+  const news = []; const duplicates = []; const seen = new Map();
+  for (const r of rows) {
+    const sk = r.data.sku && `s:${r.data.sku.toLowerCase()}`; const bk = r.data.barcode && `b:${r.data.barcode.toLowerCase()}`;
+    const first = [sk, bk].filter(Boolean).map((k) => seen.get(k)).find((x) => x != null);
+    if (first != null) { duplicates.push({ line: r.line, kind: 'file', message: `Doublon dans le fichier (SKU ou code-barres déjà vu ligne ${first})`, name: r.data.name }); continue; }
+    const a = r.data.sku ? bySku.get(r.data.sku.toLowerCase()) : null; const b = r.data.barcode ? byBc.get(r.data.barcode.toLowerCase()) : null;
+    if (a && b && a.id !== b.id) { errors.push({ line: r.line, message: `Conflit : le SKU ${a.sku} et le code-barres ${b.barcode} appartiennent à deux articles différents` }); continue; }
+    [sk, bk].filter(Boolean).forEach((k) => seen.set(k, r.line));
+    const ex = a ?? b;
+    if (ex) { duplicates.push({ line: r.line, kind: 'existing', message: `Existe déjà (${a ? 'SKU' : 'code-barres'}) : ${ex.sku} — ${ex.name}`, name: r.data.name, existingSku: ex.sku, existingId: ex.id, _row: r }); continue; }
+    news.push(r);
+  }
+  const publicDup = (d) => { const { _row, existingId, ...rest } = d; return rest; };
+  const build = (extra = {}) => importResult({ total: parsed.rows.length, news: news.length, duplicates: duplicates.map(publicDup), errors, dryRun: req.body.dryRun, ...extra });
+  if (req.body.dryRun) return res.json({ data: build() });
+
+  let created = 0; let updated = 0;
+  const catId = async (conn, name) => {
+    let pid = catByName.get(name.toLowerCase());
+    if (!pid) { pid = newPublicId(); await conn.query('INSERT INTO product_categories (public_id, company_id, name) VALUES (?,?,?)', [pid, req.auth.companyId, name.slice(0, 100)]); catByName.set(name.toLowerCase(), pid); }
+    return pid;
+  };
   await withTransaction(async (conn) => {
-    for (const v of valid) {
+    await lockCompanyForImport(conn, req.auth.companyId);
+    for (const v of news) {
       try {
-        if (v.category) {
-          let pid = catByName.get(v.category.toLowerCase());
-          if (!pid) { pid = newPublicId(); await conn.query('INSERT INTO product_categories (public_id, company_id, name) VALUES (?,?,?)', [pid, req.auth.companyId, v.category.slice(0, 100)]); catByName.set(v.category.toLowerCase(), pid); }
-          v.data.categoryId = pid;
-        }
-        await insertOne(conn, req.auth, v.data, req.ip); result.created++;
-      } catch (e) { if (e instanceof HttpError && ['DUPLICATE', 'UNKNOWN_REFERENCE'].includes(e.code)) errors.push({ line: v.line, message: e.message }); else throw e; }
+        if (v.category) v.data.categoryId = await catId(conn, v.category);
+        await insertOne(conn, req.auth, v.data, req.ip); created++;
+      } catch (e) {
+        if (e instanceof HttpError && e.code === 'DUPLICATE') duplicates.push({ line: v.line, kind: 'existing', message: e.message, name: v.data.name });
+        else if (e instanceof HttpError && e.code === 'UNKNOWN_REFERENCE') errors.push({ line: v.line, message: e.message });
+        else throw e;
+      }
     }
-    if (errors.length && !req.body.skipInvalid) throw new HttpError(422, 'IMPORT_HAS_ERRORS', 'Import annulé : lignes en doublon', { ...result, created: 0 });
-    await audit(conn, { companyId: req.auth.companyId, userId: req.auth.userId, action: 'product.import', entityType: 'products', ip: req.ip, meta: { created: result.created, rejected: errors.length } });
+    if (req.body.updateExisting) {
+      // Mise à jour explicite : uniquement les colonnes renseignées ; SKU, type et suivi de stock ne changent jamais (le stock n'est pas touché).
+      for (const d of duplicates.filter((x) => x.kind === 'existing' && x._row)) {
+        const { data, provided, category } = d._row; const set = { name: data.name };
+        if (provided.description) set.description = data.description;
+        if (provided.salePrice) set.sale_price = data.salePrice;
+        if (provided.purchasePrice) set.purchase_price = data.purchasePrice;
+        if (provided.unit) set.unit = data.unit;
+        if (provided.tax && data.taxRateId) set.tax_rate_id = await resolveTax(conn, req.auth.companyId, data.taxRateId, { requireActive: true });
+        if (provided.category && category) set.category_id = await resolveRef(conn, 'product_categories', req.auth.companyId, await catId(conn, category), 'Catégorie');
+        const cols = Object.keys(set);
+        await conn.query(`UPDATE products SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ? AND company_id = ?`, [...cols.map((c) => set[c]), d.existingId, req.auth.companyId]);
+        await audit(conn, { companyId: req.auth.companyId, userId: req.auth.userId, action: 'product.import_update', entityType: 'products', ip: req.ip, meta: { sku: d.existingSku, fields: cols } });
+        d.updated = true; updated++;
+      }
+    }
+    await audit(conn, { companyId: req.auth.companyId, userId: req.auth.userId, action: 'product.import', entityType: 'products', ip: req.ip, meta: { created, updated, duplicates: duplicates.length, rejected: errors.length } });
   });
-  res.status(201).json({ data: result });
+  const out = build({ created, updated });
+  out.duplicates = duplicates.map((d) => ({ ...publicDup(d), ...(d.updated ? { updated: true } : {}) }));
+  out.duplicateCount = duplicates.length; out.ignored = duplicates.length - updated;
+  res.status(201).json({ data: out });
 }));
 
 router.post('/', requirePermission('product.write'), validate({ body: createSchema }), asyncHandler(async (req, res) => {

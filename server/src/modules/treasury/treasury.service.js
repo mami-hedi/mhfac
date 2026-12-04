@@ -91,4 +91,16 @@ export async function unlinkPayment(conn, ctx, { type, publicId, reason }) {
     await conn.query("UPDATE treasury_instruments SET status = 'cancelled' WHERE id = ?", [i.id]);
   }
 }
+// Correction (à la baisse) du montant d'un règlement déjà rattaché à la trésorerie : on met à jour l'écriture / l'instrument existants
+// (jamais de suppression). Refusé si une écriture est déjà rapprochée avec la banque.
+export async function adjustPaymentAmount(conn, ctx, { type, publicId, newAmount }) {
+  const [txs] = await conn.query("SELECT id, number, reconciled FROM treasury_transactions WHERE company_id = ? AND status = 'recorded' AND source_type = ? AND source_id = ? FOR UPDATE", [ctx.companyId, type, publicId]);
+  const [ins] = await conn.query("SELECT id, public_id FROM treasury_instruments WHERE company_id = ? AND payment_type = ? AND payment_id = ? AND status IN ('pending','deposited','cleared') FOR UPDATE", [ctx.companyId, type, publicId]);
+  const insTxs = [];
+  for (const i of ins) { const [t] = await conn.query("SELECT id, number, reconciled FROM treasury_transactions WHERE company_id = ? AND status = 'recorded' AND source_type = 'instrument' AND source_id = ? FOR UPDATE", [ctx.companyId, i.public_id]); insTxs.push(...t); }
+  const locked = [...txs, ...insTxs].find((t) => t.reconciled);
+  if (locked) throw new HttpError(409, 'RECONCILED', `L'écriture ${locked.number} est rapprochée avec la banque : annulez le rapprochement avant de corriger le règlement`);
+  for (const t of [...txs, ...insTxs]) await conn.query('UPDATE treasury_transactions SET amount = ? WHERE id = ?', [newAmount, t.id]);
+  for (const i of ins) await conn.query('UPDATE treasury_instruments SET amount = ? WHERE id = ?', [newAmount, i.id]);
+}
 export { findAccountById, subMoney };

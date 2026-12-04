@@ -16,7 +16,7 @@ import { addMoney, cmpMoney, subMoney, toScaled, fromScaled, money } from '../..
 import { listQuerySchema, escapeLike, orderBy } from '../../core/list.js';
 import { advancedShape, applyAdvanced, rangeShape, pageOf, isExport, exportCsv, csvDate, csvMoney, parseSnap } from '../../core/list-filters.js';
 import { history, idParam, todayTunis } from '../sales/common.js';
-import { linkPayment, unlinkPayment } from '../treasury/treasury.service.js';
+import { adjustPaymentAmount, linkPayment, unlinkPayment } from '../treasury/treasury.service.js';
 
 export const METHODS = { cash: 'Espèces', cheque: 'Chèque', bank_transfer: 'Virement', card: 'Carte bancaire', bill_of_exchange: 'Effet de commerce', other: 'Autre', withholding: 'Retenue à la source' };
 // Modes saisissables à la main : la retenue n'est créée que par le bouton dédié (POST /withholding).
@@ -167,8 +167,27 @@ export function paymentsFactory(kind) {
     invoiceId: z.string().uuid(), date: isoDate,
     rate: z.union([z.string(), z.number()]).transform((v) => String(v).trim().replace(',', '.')).refine((s) => /^\d{1,3}(\.\d{1,2})?$/.test(s) && Number(s) > 0 && Number(s) <= 100, 'Taux entre 0,01 et 100 % (2 décimales max)').transform((s) => fromScaled(toScaled(s, 2), 2)),
     certificateNumber: optText(60), notes: optText(500), dryRun: z.boolean().optional(),
+    // Facture déjà soldée (ou trop payée pour absorber la retenue) : règlement à ramener au montant net, choisi explicitement par l'utilisateur.
+    correctPaymentId: z.string().uuid().optional(),
   });
   const DIRECTION = kind === 'client' ? 'sales' : 'purchase';
+  // Ramène un règlement au montant net : on réduit l'affectation à CETTE facture et le montant du règlement (écriture de trésorerie / instrument mis à jour,
+  // jamais supprimés). Ancien/nouveau montant, motif et auteur sont conservés (payment_corrections + audit). La facture n'est pas modifiée.
+  async function reducePayment(conn, auth, p, inv, by, reason, ip, withholdingPaymentId) {
+    const [[al]] = await conn.query(`SELECT amount FROM ${C.alloc} WHERE payment_id = ? AND invoice_id = ? FOR UPDATE`, [p.id, inv.id]);
+    if (!al || cmpMoney(al.amount, by) < 0) throw new HttpError(422, 'CORRECTION_TOO_LARGE', `Ce règlement n'est affecté qu'à hauteur de ${al ? al.amount : '0.000'} sur cette facture : impossible de le réduire de ${by}`);
+    const newAmount = subMoney(p.amount, by);
+    if (cmpMoney(newAmount, '0') <= 0) throw new HttpError(422, 'CORRECTION_TOO_LARGE', 'La correction annulerait entièrement le règlement : annulez-le plutôt');
+    const newAlloc = subMoney(al.amount, by);
+    if (cmpMoney(newAlloc, '0') === 0) await conn.query(`DELETE FROM ${C.alloc} WHERE payment_id = ? AND invoice_id = ?`, [p.id, inv.id]);
+    else await conn.query(`UPDATE ${C.alloc} SET amount = ? WHERE payment_id = ? AND invoice_id = ?`, [newAlloc, p.id, inv.id]);
+    await conn.query(`UPDATE ${C.table} SET amount = ? WHERE id = ?`, [newAmount, p.id]);
+    await adjustPaymentAmount(conn, { companyId: auth.companyId, userId: auth.userId }, { type: C.treasuryType, publicId: p.public_id, newAmount });
+    await refreshPaid(conn, inv.id);
+    await conn.query('INSERT INTO payment_corrections (company_id, direction, payment_id, invoice_id, old_amount, new_amount, reason, withholding_payment_id, created_by) VALUES (?,?,?,?,?,?,?,?,?)',
+      [auth.companyId, DIRECTION, p.id, inv.id, p.amount, newAmount, reason.slice(0, 255), withholdingPaymentId ?? null, auth.userId]);
+    await audit(conn, { companyId: auth.companyId, userId: auth.userId, action: `${C.audit}.correct`, entityType: C.table, entityId: p.public_id, ip, meta: { number: p.number, oldAmount: p.amount, newAmount, invoice: inv.number, reason } });
+  }
   router.post('/withholding', requirePermission('payment.write'), validate({ body: rsBody }), asyncHandler(async (req, res) => {
     const b = req.body; const publicId = newPublicId(); let preview = null;
     await withTransaction(async (conn) => {
@@ -185,8 +204,26 @@ export function paymentsFactory(kind) {
       const rsAmount = money(amountScaled);
       if (amountScaled <= 0n) throw new HttpError(422, 'WITHHOLDING_ZERO', 'Le montant de la retenue calculé est nul');
       const due = subMoney(subMoney(inv.net_payable, inv.paid_amount), inv.credited);
-      if (cmpMoney(rsAmount, due) > 0) throw new HttpError(422, 'WITHHOLDING_EXCEEDS_BALANCE', `La retenue (${rsAmount}) dépasse le reste à payer (${cmpMoney(due, '0') < 0 ? '0.000' : due}). Annulez ou corrigez d'abord le règlement concerné.`);
-      preview = { invoice: inv.number, base, rate: b.rate, amount: rsAmount, balanceBefore: due, balanceAfter: subMoney(due, rsAmount), currency: inv.currency };
+      const open = cmpMoney(due, '0') > 0 ? due : '0.000';
+      const excess = cmpMoney(rsAmount, open) > 0 ? subMoney(rsAmount, open) : '0.000'; // part de la retenue qui dépasse le reste à payer = trop-perçu à corriger
+      let candidates = []; let toCorrect = null;
+      if (cmpMoney(excess, '0') > 0) {
+        const [cs] = await conn.query(`SELECT p.*, DATE_FORMAT(p.payment_date,'%Y-%m-%d') AS date_s, a.amount AS alloc_amount FROM ${C.table} p JOIN ${C.alloc} a ON a.payment_id = p.id AND a.invoice_id = ?
+          WHERE p.company_id = ? AND p.status = 'recorded' AND p.method <> 'withholding' AND a.amount >= ? ORDER BY p.id DESC FOR UPDATE`, [inv.id, req.auth.companyId, excess]);
+        candidates = cs.map((c) => ({ id: c.public_id, number: c.number, date: c.date_s, method: c.method, methodLabel: METHODS[c.method], amount: c.amount, allocated: c.alloc_amount, newAmount: subMoney(c.amount, excess) }));
+        if (b.correctPaymentId) {
+          toCorrect = cs.find((c) => c.public_id === b.correctPaymentId);
+          if (!toCorrect) throw new HttpError(422, 'CORRECTION_NOT_POSSIBLE', 'Ce règlement ne peut pas absorber la correction (introuvable, annulé, ou affecté pour un montant insuffisant sur cette facture)');
+        }
+      }
+      const effectiveDue = toCorrect ? addMoney(open, excess) : open;
+      preview = { invoice: inv.number, base, rate: b.rate, amount: rsAmount, balanceBefore: open, balanceAfter: cmpMoney(excess, '0') > 0 && !toCorrect ? open : subMoney(effectiveDue, rsAmount), currency: inv.currency,
+        excess, needsCorrection: cmpMoney(excess, '0') > 0 && !toCorrect, candidates: cmpMoney(excess, '0') > 0 ? candidates : [],
+        correction: toCorrect ? { paymentId: toCorrect.public_id, number: toCorrect.number, oldAmount: toCorrect.amount, newAmount: subMoney(toCorrect.amount, excess) } : null };
+      if (preview.needsCorrection) {
+        if (b.dryRun) return;
+        throw new HttpError(422, 'WITHHOLDING_EXCEEDS_BALANCE', `La retenue (${rsAmount}) dépasse le reste à payer (${open}) : la facture est déjà réglée au montant TTC. Corrigez d'abord le règlement concerné (ramené au montant net) : choisissez-le dans la fenêtre « Enregistrer une retenue à la source ».`, { excess, candidates });
+      }
       if (b.dryRun) return;
       const series = b.date.slice(0, 4);
       const number = await nextDocNumber(conn, req.auth.companyId, C.docType, series);
@@ -194,6 +231,7 @@ export function paymentsFactory(kind) {
         [publicId, req.auth.companyId, number, inv[C.col], b.date, 'withholding', b.certificateNumber ?? null, rsAmount, inv.currency, b.notes ?? `Retenue à la source ${b.rate} % sur ${inv.number}`, req.auth.userId]);
       await conn.query(`INSERT INTO ${C.alloc} (payment_id, invoice_id, amount) VALUES (?,?,?)`, [r.insertId, inv.id, rsAmount]);
       await refreshPaid(conn, inv.id);
+      if (toCorrect) await reducePayment(conn, req.auth, toCorrect, inv, excess, `Retenue à la source ${b.rate} % oubliée : règlement ramené au montant net (${number})`, req.ip, r.insertId);
       await conn.query('INSERT INTO document_withholdings (company_id, direction, invoice_id, payment_id, rate, base_amount, amount, withholding_date, certificate_number, notes, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
         [req.auth.companyId, DIRECTION, inv.id, r.insertId, b.rate, base, rsAmount, b.date, b.certificateNumber ?? null, b.notes ?? null, req.auth.userId]);
       await audit(conn, { companyId: req.auth.companyId, userId: req.auth.userId, action: `${C.audit}.create`, entityType: C.table, entityId: publicId, ip: req.ip, meta: { number, amount: rsAmount, method: 'withholding', invoices: [inv.number] } });

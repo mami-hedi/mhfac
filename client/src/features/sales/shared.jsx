@@ -4,7 +4,7 @@ import { api } from '../../services/api.js';
 
 export const QUOTE_STATUS = { draft: ['Brouillon', 'neutral'], sent: ['Envoyé', 'blue'], accepted: ['Accepté', 'green'], refused: ['Refusé', 'red'], expired: ['Expiré', 'orange'], converted: ['Converti en facture', 'blue'] };
 export const ORDER_STATUS = { draft: ['Brouillon', 'neutral'], confirmed: ['Confirmée', 'green'], cancelled: ['Annulée', 'red'] };
-export const DELIVERY_STATUS = { none: ['Non livrée', 'neutral'], partial: ['Livrée partiellement', 'orange'], complete: ['Livrée', 'green'] };
+export const DELIVERY_STATUS = { none: ['Non livrée', 'neutral'], partial: ['Livrée partiellement', 'orange'], complete: ['Livrée', 'green'], notApplicable: ['Sans livraison (services)', 'neutral'] };
 export const INVOICING_STATUS = { none: ['Non facturée', 'neutral'], deposit: ['Acompte facturé', 'blue'], partial: ['Facturée partiellement', 'orange'], invoiced: ['Facturée', 'green'] };
 export const BL_STATUS = { draft: ['Brouillon', 'neutral'], validated: ['Validé', 'green'], cancelled: ['Annulé', 'red'] };
 export const INVOICE_TYPE = { deposit: "Facture d'acompte", final: 'Facture de solde' };

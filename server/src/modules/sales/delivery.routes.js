@@ -118,6 +118,7 @@ async function checkLines(conn, order, body, statuses, noteId = 0) {
   for (const [i, l] of body.lines.entries()) {
     const ol = oLines.find((x) => Number(x.id) === l.orderLineId);
     if (!ol) throw new HttpError(422, 'UNKNOWN_REFERENCE', `Ligne ${l.orderLineId} absente de la commande`);
+    if (ol.product_type === 'service') throw new HttpError(422, 'SERVICE_NOT_DELIVERABLE', `Ligne ${ol.position} : « ${ol.description} » est un service. Les services ne nécessitent pas de bon de livraison`);
     if (seen.has(ol.id)) throw new HttpError(422, 'DUPLICATE_LINE', 'Ligne en double');
     seen.add(ol.id);
     const q = toScaled(l.quantity, 4); const rest = toScaled(ol.quantity, 4) - (taken.get(Number(ol.id)) ?? 0n);

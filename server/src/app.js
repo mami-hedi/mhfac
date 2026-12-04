@@ -45,6 +45,9 @@ import { invoicesRouter, creditNotesRouter } from './modules/sales/invoices.rout
 import notificationsRoutes from './modules/notifications/notifications.routes.js';
 import dashboardRoutes from './modules/dashboard/dashboard.routes.js';
 
+// Les jetons des liens publics (/public/documents/<jeton>) et les éventuels paramètres sensibles ne doivent JAMAIS apparaître dans les journaux (Render les conserve).
+export const redactUrl = (u) => String(u).replace(/(\/public\/documents\/)[^/?#]+/i, '$1[jeton]').replace(/([?&](?:token|key|secret|password)=)[^&]*/gi, '$1[masqué]');
+
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
@@ -60,7 +63,7 @@ export function createApp() {
     app.use((req, res, next) => {
       const start = Date.now();
       res.on('finish', () => {
-        console.log(JSON.stringify({ level: 'info', method: req.method, url: req.originalUrl, status: res.statusCode, ms: Date.now() - start }));
+        console.log(JSON.stringify({ level: res.statusCode >= 500 ? 'error' : Date.now() - start > 3000 ? 'warn' : 'info', method: req.method, url: redactUrl(req.originalUrl), status: res.statusCode, ms: Date.now() - start }));
       });
       next();
     });

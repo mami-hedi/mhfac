@@ -36,6 +36,9 @@ const schema = z.object({
   TRIAL_DAYS: z.coerce.number().int().min(0).max(90).default(14), // essai gratuit offert à chaque nouvelle entreprise (0 = pas d'essai)
   TRIAL_REMINDER_DAY: z.coerce.number().int().min(1).max(89).default(12), // jour de l'essai (depuis l'inscription) où l'e-mail de rappel est envoyé
   PLATFORM_ALERT_EMAIL: z.preprocess((v) => (v === '' ? undefined : v), z.string().email().optional()), // e-mail du propriétaire de la plateforme : alerte à chaque déclaration de virement (sinon : e-mail de contact des coordonnées bancaires)
+  TOTP_ENC_KEY: z.string().min(32, 'TOTP_ENC_KEY: 32 caractères minimum').optional(), // clé de chiffrement des secrets 2FA ; sinon dérivée de JWT_REFRESH_SECRET (ne pas changer l'une sans migrer les secrets)
+  PLATFORM_ADMIN_REQUIRE_2FA: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'), // true : l'espace plateforme exige la 2FA activée
+  ALERT_EMAIL: z.string().email().optional(), // reçoit une alerte (max 1/h par type d'erreur) à chaque erreur serveur 5xx ; adresse du propriétaire de la plateforme
   CRON_SECRET: z.string().min(24, 'CRON_SECRET: 24 caractères minimum').optional(), // jeton d'un déclencheur externe (POST /internal/run-reminders) ; à saisir uniquement dans les variables d'environnement de Render
   RECURRING_SCHEDULER: z.enum(['on', 'off']).default('on'),
   SCAN_MAX_MB: z.coerce.number().positive().max(15).default(8),

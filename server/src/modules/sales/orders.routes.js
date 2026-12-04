@@ -41,10 +41,11 @@ async function activeInvoices(conn, orderId) {
 }
 const isFull = (i) => !i.delivery_note_id && i.invoice_type !== 'deposit';
 
-function derive(order, lines, delivered, invoices) {
+function derive(order, lines0, delivered, invoices) {
+  const lines = lines0.filter((l) => l.product_type !== 'service'); // un service ne se livre pas : il ne compte pas dans l'avancement
   const total = lines.reduce((a, l) => a + toScaled(l.quantity, 4), 0n);
   const done = lines.reduce((a, l) => a + (delivered.get(Number(l.id)) ?? 0n), 0n);
-  const deliveryStatus = done === 0n ? 'none' : done >= total ? 'complete' : 'partial';
+  const deliveryStatus = total === 0n ? 'notApplicable' : done === 0n ? 'none' : done >= total ? 'complete' : 'partial';
   let invoicingStatus = 'none';
   if (invoices.some(isFull)) invoicingStatus = 'invoiced';
   else if (invoices.some((i) => i.delivery_note_id)) invoicingStatus = 'partial';
@@ -70,9 +71,10 @@ async function fullDto(conn, companyId, publicId) {
   const d = derive(r, lines, delivered, invoices);
   return {
     ...summaryRow(r), ...commonDto(r), expectedDate: r.expected_date_s, cancelReason: r.cancel_reason, quote, ...d,
+    deliveryNoteInfo: lines.some((l) => l.product_type !== 'service') ? null : 'Les services ne nécessitent pas de bon de livraison',
     lines: lines.map((l) => {
       const del = delivered.get(Number(l.id)) ?? 0n; const res = reserved.get(Number(l.id)) ?? 0n; const q = toScaled(l.quantity, 4);
-      return { ...lineDto(l), deliveredQuantity: fromScaled(del, 4), remainingQuantity: fromScaled(q - del, 4), deliverableQuantity: fromScaled(q - res > 0n ? q - res : 0n, 4) };
+      return { ...lineDto(l), deliveredQuantity: fromScaled(del, 4), remainingQuantity: fromScaled(q - del, 4), deliverableQuantity: l.product_type === 'service' ? '0' : fromScaled(q - res > 0n ? q - res : 0n, 4) };
     }),
     taxes: taxes.map((t) => ({ taxRate: t.tax_rate, base: t.base, amount: t.amount })),
     deliveryNotes: notes.map((n) => ({ id: n.public_id, number: n.number, status: n.status, date: n.d })),
@@ -90,7 +92,7 @@ router.get(['/', '/export'], requirePermission('sales_order.read'), validate({ q
   const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total ${from} WHERE ${where.join(' AND ')}`, params);
   const SORT = { id: 'd.id', number: 'd.number', date: 'd.issue_date', total: 'd.total_ttc', client: 'c.name' };
   const [rows] = await pool.query(`SELECT d.*, DATE_FORMAT(d.issue_date,'%Y-%m-%d') AS issue_date_s, DATE_FORMAT(d.expected_date,'%Y-%m-%d') AS expected_date_s, c.public_id AS client_pid,
-      (SELECT COALESCE(SUM(l.quantity),0) FROM sales_order_lines l WHERE l.sales_order_id = d.id) AS q_total,
+      (SELECT COALESCE(SUM(l.quantity),0) FROM sales_order_lines l LEFT JOIN products pr ON pr.id = l.product_id WHERE l.sales_order_id = d.id AND (l.product_id IS NULL OR pr.type = 'product')) AS q_total,
       (SELECT COALESCE(SUM(dl.quantity),0) FROM delivery_note_lines dl JOIN delivery_notes n ON n.id = dl.delivery_note_id WHERE n.order_id = d.id AND n.status = 'validated') AS q_done,
       (SELECT COUNT(*) FROM invoices i WHERE i.order_id = d.id AND i.kind = 'invoice' AND i.status <> 'cancelled' AND i.delivery_note_id IS NULL AND i.invoice_type <> 'deposit') AS n_full,
       (SELECT COUNT(*) FROM invoices i WHERE i.order_id = d.id AND i.kind = 'invoice' AND i.status <> 'cancelled' AND i.delivery_note_id IS NOT NULL) AS n_bl,
@@ -99,7 +101,7 @@ router.get(['/', '/export'], requirePermission('sales_order.read'), validate({ q
   if (isExport(req)) return exportCsv(req, res, { rows, total, file: 'commandes-client.csv', action: 'sales_order.export', entity: 'sales_orders', headers: ['N°', 'Statut', 'Date', 'Livraison souhaitée', 'Client', 'Devise', 'Total HT', 'Total TTC'], row: (r) => { const x = summaryRow(r); return [x.number ?? '', ({ draft: 'Brouillon', confirmed: 'Confirmée', cancelled: 'Annulée' })[x.status] ?? x.status, csvDate(x.issueDate), csvDate(x.expectedDate), x.clientName, x.currency, csvMoney(x.totalHt), csvMoney(x.totalTtc)]; } });
   const data = rows.map((r) => ({
     ...summaryRow(r),
-    deliveryStatus: Number(r.q_done) === 0 ? 'none' : Number(r.q_done) >= Number(r.q_total) ? 'complete' : 'partial',
+    deliveryStatus: Number(r.q_total) === 0 ? 'notApplicable' : Number(r.q_done) === 0 ? 'none' : Number(r.q_done) >= Number(r.q_total) ? 'complete' : 'partial',
     invoicingStatus: r.n_full ? 'invoiced' : r.n_bl ? 'partial' : r.n_dep ? 'deposit' : 'none',
   }));
   res.json({ data, meta: { page: q.page, limit: q.limit, total, pages: Math.max(1, Math.ceil(total / q.limit)) } });

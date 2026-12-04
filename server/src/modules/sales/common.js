@@ -158,12 +158,12 @@ export async function findDoc(conn, parent, companyId, publicId, { forUpdate = f
 }
 
 export async function loadLines(conn, parent, id) {
-  const [lines] = await conn.query(`SELECT l.*, p.public_id AS product_pid FROM ${parent}_lines l LEFT JOIN products p ON p.id = l.product_id WHERE l.${parent}_id = ? ORDER BY l.position`, [id]);
+  const [lines] = await conn.query(`SELECT l.*, p.public_id AS product_pid, p.type AS product_type FROM ${parent}_lines l LEFT JOIN products p ON p.id = l.product_id WHERE l.${parent}_id = ? ORDER BY l.position`, [id]);
   const [taxes] = await conn.query(`SELECT tax_rate, base, amount FROM ${parent}_tax_lines WHERE ${parent}_id = ? ORDER BY tax_rate`, [id]);
   return { lines, taxes };
 }
 
-export const lineDto = (l) => ({ id: l.id, position: l.position, productId: l.product_pid ?? null, description: l.description, quantity: l.quantity, unit: l.unit, unitPrice: l.unit_price, discountPct: l.discount_pct, taxRate: l.tax_rate, taxName: l.tax_name, grossAmount: l.gross_amount, discountAmount: l.discount_amount, netAmount: l.net_amount, fodec: !!l.fodec });
+export const lineDto = (l) => ({ id: l.id, position: l.position, productId: l.product_pid ?? null, isService: l.product_type === 'service', description: l.description, quantity: l.quantity, unit: l.unit, unitPrice: l.unit_price, discountPct: l.discount_pct, taxRate: l.tax_rate, taxName: l.tax_name, grossAmount: l.gross_amount, discountAmount: l.discount_amount, netAmount: l.net_amount, fodec: !!l.fodec });
 
 export const amountsDto = (r) => ({ subtotal: r.subtotal, lineDiscountTotal: r.line_discount_total, globalDiscountAmount: r.global_discount_amount, totalHt: r.total_ht, totalTax: r.total_tax, totalTtc: r.total_ttc, fodecRate: r.fodec_rate ?? '0.00', fodecAmount: r.fodec_amount ?? '0.000', stampDuty: r.stamp_duty, withholdingRate: r.withholding_rate, withholdingAmount: r.withholding_amount, netPayable: r.net_payable });
 

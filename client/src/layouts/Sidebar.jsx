@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { Building2, ChevronDown, Gauge, Landmark, Tags, X } from 'lucide-react';
+import { AlertTriangle, Building2, ChevronDown, Gauge, Landmark, Tags, X } from 'lucide-react';
 import Logo from '../components/Logo.jsx';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { visibleNav } from '../config/nav.js';
@@ -44,6 +44,7 @@ export default function Sidebar({ open, onClose }) {
     { label: 'Entreprises', path: '/platform/companies', icon: Building2 },
     { label: 'Offres', path: '/platform/plans', icon: Tags },
     { label: 'Paiements', path: '/platform/payments', icon: Landmark },
+    { label: 'Erreurs', path: '/platform/errors', icon: AlertTriangle },
   ] });
   const { pathname } = useLocation();
   useEffect(() => { onClose(); }, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps

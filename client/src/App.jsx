@@ -63,6 +63,7 @@ const PlatformHome = lazy(() => import('./features/platform/PlatformPages.jsx').
 const PlatformCompanies = lazy(() => import('./features/platform/PlatformPages.jsx').then((m) => ({ default: m.PlatformCompanies })));
 const PlatformCompany = lazy(() => import('./features/platform/PlatformPages.jsx').then((m) => ({ default: m.PlatformCompany })));
 const PlatformPlans = lazy(() => import('./features/platform/PlatformPages.jsx').then((m) => ({ default: m.PlatformPlans })));
+const PlatformErrors = lazy(() => import('./features/platform/PlatformPages.jsx').then((m) => ({ default: m.PlatformErrors })));
 const PlatformPayments = lazy(() => import('./features/platform/PlatformPages.jsx').then((m) => ({ default: m.PlatformPayments })));
 const ReportsPage = lazy(() => import('./features/reports/ReportsPage.jsx'));
 
@@ -144,6 +145,7 @@ export default function App() {
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/subscription" element={<RequirePermission perm="subscription.read"><SubscriptionPage /></RequirePermission>} />
           <Route path="/subscription/pay" element={<RequirePermission perm="subscription.read"><PaymentPage /></RequirePermission>} />
+          <Route path="/platform/errors" element={<RequirePlatformAdmin><PlatformErrors /></RequirePlatformAdmin>} />
           <Route path="/platform/payments" element={<RequirePlatformAdmin><PlatformPayments /></RequirePlatformAdmin>} />
           <Route path="/platform" element={<RequirePlatformAdmin><PlatformHome /></RequirePlatformAdmin>} />
           <Route path="/platform/companies" element={<RequirePlatformAdmin><PlatformCompanies /></RequirePlatformAdmin>} />

@@ -92,16 +92,14 @@ test('clients : import CSV (aperçu, erreurs, import) et export protégé', asyn
   const dry = await c('POST', '/clients/import', { token: A.token, body: { csv, dryRun: true } });
   assert.equal(dry.status, 200, dry.raw);
   assert.equal(dry.body.data.valid, 2);
-  assert.equal(dry.body.data.errors.length, 2);
+  assert.equal(dry.body.data.errors.length, 1, 'ligne incorrecte');
   assert.equal(dry.body.data.errors[0].line, 4);
+  assert.equal(dry.body.data.duplicates.length, 1, 'doublon interne au fichier');
   const before = (await c('GET', '/clients?q=Import', { token: A.token })).body.meta.total;
   assert.equal(before, 0, 'aperçu : rien créé');
-  const refuse = await c('POST', '/clients/import', { token: A.token, body: { csv } });
-  assert.equal(refuse.status, 422);
-  assert.equal((await c('GET', '/clients?q=Import', { token: A.token })).body.meta.total, 0);
-  const ok = await c('POST', '/clients/import', { token: A.token, body: { csv, skipInvalid: true } });
-  assert.equal(ok.status, 201);
-  assert.equal(ok.body.data.created, 2);
+  const ok = await c('POST', '/clients/import', { token: A.token, body: { csv } });
+  assert.equal(ok.status, 201, 'plus de « tout ou rien » : les lignes valides sont importées');
+  assert.equal(ok.body.data.created, 2); assert.equal(ok.body.data.rejected, 1); assert.equal(ok.body.data.ignored, 1);
   assert.equal((await c('POST', '/clients/import', { token: readOnly.token, body: { csv } })).status, 403);
   assert.equal((await c('POST', '/clients/import', { token: A.token, body: { csv: 'Foo;Bar\r\n1;2' } })).status, 400);
   // export : injection de formule neutralisée

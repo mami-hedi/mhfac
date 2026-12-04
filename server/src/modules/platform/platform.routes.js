@@ -49,6 +49,21 @@ router.get('/overview', asyncHandler(async (_req, res) => {
     byPlan: byPlan.map((p) => ({ code: p.code, name: p.name, count: Number(p.n) })), bySubscriptionStatus: Object.fromEntries(byStatus.map((s) => [s.status, Number(s.n)])), health: { database: 'up', tables: Number(mig.n) } } });
 }));
 
+// Journal des erreurs serveur (5xx / processus) : erreurs regroupées par type + dernières occurrences. Aucune donnée métier, aucun corps de requête.
+router.get('/errors', asyncHandler(async (_req, res) => {
+  const [groups] = await pool.query(`SELECT fingerprint, MAX(message) AS message, MAX(method) AS method, MAX(path) AS path, MAX(source) AS source, COUNT(*) AS n,
+      MAX(occurred_at) AS last_at, MIN(occurred_at) AS first_at FROM error_logs WHERE occurred_at > (UTC_TIMESTAMP() - INTERVAL 30 DAY) GROUP BY fingerprint ORDER BY last_at DESC LIMIT 100`);
+  const [recent] = await pool.query('SELECT id, occurred_at, source, method, path, status, message, stack, ms FROM error_logs ORDER BY id DESC LIMIT 50');
+  const [[c]] = await pool.query('SELECT (SELECT COUNT(*) FROM error_logs WHERE occurred_at > (UTC_TIMESTAMP() - INTERVAL 24 HOUR)) AS last24h');
+  res.json({ data: { last24h: Number(c.last24h), groups: groups.map((g) => ({ fingerprint: g.fingerprint, message: g.message, method: g.method, path: g.path, source: g.source, count: Number(g.n), lastAt: g.last_at, firstAt: g.first_at })),
+    recent: recent.map((r) => ({ id: String(r.id), at: r.occurred_at, source: r.source, method: r.method, path: r.path, status: r.status, message: r.message, stack: r.stack, ms: r.ms })) } });
+}));
+router.delete('/errors', asyncHandler(async (req, res) => {
+  const [r] = await pool.query('DELETE FROM error_logs');
+  await audit(null, { userId: req.platform.userId, action: 'platform.errors_purged', ip: req.ip, meta: { deleted: r.affectedRows } });
+  res.json({ data: { deleted: r.affectedRows } });
+}));
+
 router.get('/plans', asyncHandler(async (_req, res) => {
   const [rows] = await pool.query('SELECT p.*, (SELECT COUNT(*) FROM company_subscriptions s WHERE s.plan_id = p.id) AS n FROM subscription_plans p ORDER BY p.sort_order, p.id');
   res.json({ data: rows.map((p) => planDto(p, Number(p.n))), meta: { limitKeys: LIMIT_KEYS } });

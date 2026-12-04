@@ -7,7 +7,7 @@ import { listRoutes } from './helpers_routes.js';
 
 let app, A, B, readOnly, routes;
 const c = (...a) => app.call(...a);
-const PUBLIC = new Set(['GET /api/v1/public/documents/:token', 'POST /api/v1/internal/run-reminders', 'GET /api/v1/public/plans', 'GET /api/v1/health', 'GET /api/v1/health/', 'POST /api/v1/auth/register-company', 'POST /api/v1/auth/login', 'POST /api/v1/auth/refresh', 'POST /api/v1/auth/logout', 'POST /api/v1/auth/forgot-password', 'POST /api/v1/auth/reset-password',
+const PUBLIC = new Set(['GET /api/v1/public/documents/:token', 'POST /api/v1/internal/run-reminders', 'GET /api/v1/public/plans', 'GET /api/v1/health', 'GET /api/v1/health/', 'GET /api/v1/health/live', 'POST /api/v1/auth/register-company', 'POST /api/v1/auth/login', 'POST /api/v1/auth/refresh', 'POST /api/v1/auth/logout', 'POST /api/v1/auth/forgot-password', 'POST /api/v1/auth/reset-password',
   'POST /api/v1/auth/verify-email', 'POST /api/v1/auth/accept-invitation', 'GET /api/v1/auth/invitation', 'POST /api/v1/auth/resend-verification', 'POST /api/v1/auth/switch-company']);
 const fill = (path, id) => path.replace(/:[A-Za-z]+/g, id);
 const UUID0 = '00000000-0000-4000-8000-000000000000';
@@ -75,7 +75,7 @@ test('isolation : aucun GET /:id d\'une autre entreprise ne renvoie 200, et jama
 test('entrées malveillantes : jamais d\'erreur 500 (injection SQL, XSS, très longues chaînes, types inattendus)', async () => {
   const evil = ["' OR '1'='1", '1; DROP TABLE users; --', '<script>alert(1)</script>', '%', '_', 'a'.repeat(5000), '../../etc/passwd', '\u0000', '{"$ne":null}'];
   const bad = [];
-  for (const r of routes.filter((x) => x.method === 'GET' && !/:[A-Za-z]+/.test(x.path) && !x.path.startsWith('/api/v1/platform') && !x.path.startsWith('/api/v1/auth') && !x.path.endsWith('/health'))) {
+  for (const r of routes.filter((x) => x.method === 'GET' && !/:[A-Za-z]+/.test(x.path) && !x.path.startsWith('/api/v1/platform') && !x.path.startsWith('/api/v1/auth') && !x.path.endsWith('/health') && !x.path.endsWith('/health/live'))) {
     for (const v of evil) {
       for (const k of ['q', 'status', 'sort', 'from', 'clientId', 'page', 'limit']) {
         const res = await c('GET', `${rel(r)}?${k}=${encodeURIComponent(v)}`, { token: A.token });

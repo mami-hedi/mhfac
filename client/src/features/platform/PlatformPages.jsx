@@ -214,3 +214,31 @@ export function PlatformPayments() {
     </>
   );
 }
+
+// Journal des erreurs serveur : lecture seule + purge. Aucune donnée métier n'y figure (messages nettoyés côté serveur).
+export function PlatformErrors() {
+  const [data, setData] = useState(null); const [error, setError] = useState(''); const [open, setOpen] = useState(null); const [busy, setBusy] = useState(false); const [confirm, setConfirm] = useState(false);
+  const load = useCallback(async () => { try { setData((await api.get('/platform/errors')).data.data); setError(''); } catch (e) { setError(errorMessage(e)); } }, []);
+  useEffect(() => { load(); }, [load]);
+  const purge = async () => { setBusy(true); try { await api.delete('/platform/errors'); setConfirm(false); await load(); } catch (e) { setError(errorMessage(e)); } setBusy(false); };
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Journal des erreurs" subtitle="Erreurs serveur (500) et erreurs de processus des 30 derniers jours, regroupées par type. Une alerte e-mail est envoyée si ALERT_EMAIL est configuré." actions={<><Button variant="secondary" onClick={load}>Actualiser</Button><Button variant="danger" onClick={() => setConfirm(true)} disabled={!data?.groups.length}>Vider le journal</Button></>} />
+      <Alert tone="error">{error}</Alert>
+      {!data ? <Spinner /> : (
+        <>
+          <Card className="p-5"><p className="text-sm text-slate-600">Erreurs sur les dernières 24 h : <strong data-testid="errors-24h" className={data.last24h ? 'text-red-600' : 'text-emerald-600'}>{data.last24h}</strong></p></Card>
+          {!data.groups.length ? <EmptyState title="Aucune erreur enregistrée">Tout fonctionne normalement.</EmptyState> : (
+            <Card className="overflow-x-auto">
+              <table className="w-full text-sm"><thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="px-4 py-2">Erreur</th><th className="px-4 py-2">Route</th><th className="px-4 py-2 text-right">Occurrences</th><th className="px-4 py-2">Dernière</th></tr></thead>
+                <tbody className="divide-y divide-slate-100">{data.groups.map((g) => (
+                  <tr key={g.fingerprint}><td className="px-4 py-2 max-w-md break-words">{g.message}</td><td className="px-4 py-2 whitespace-nowrap">{g.method} {g.path}{g.source === 'process' && <Badge tone="orange">processus</Badge>}</td><td className="px-4 py-2 text-right tabular-nums">{g.count}</td><td className="px-4 py-2 whitespace-nowrap">{fmtDate(g.lastAt)}</td></tr>))}</tbody></table>
+            </Card>)}
+          {data.recent.length > 0 && <Card className="p-5"><h2 className="mb-3 text-sm font-semibold">Dernières occurrences</h2><ul className="divide-y divide-slate-100 text-sm">{data.recent.map((r) => (
+            <li key={r.id} className="py-2"><button type="button" className="w-full text-left" onClick={() => setOpen(open === r.id ? null : r.id)} aria-expanded={open === r.id}><span className="text-xs text-slate-500">{new Date(r.at).toLocaleString('fr-FR')}</span> · {r.method} {r.path} · <span className="font-medium">{r.message}</span></button>
+              {open === r.id && <pre className="mt-2 overflow-x-auto rounded bg-slate-50 p-2 text-xs">{r.stack || 'Pas de trace'}</pre>}</li>))}</ul></Card>}
+        </>)}
+      {confirm && <Modal title="Vider le journal des erreurs ?" onClose={() => setConfirm(false)}><p className="text-sm">Toutes les erreurs enregistrées seront supprimées (l'action est tracée dans l'audit plateforme).</p><div className="mt-4 flex justify-end gap-2"><Button variant="secondary" onClick={() => setConfirm(false)}>Annuler</Button><Button variant="danger" loading={busy} onClick={purge}>Vider</Button></div></Modal>}
+    </div>
+  );
+}

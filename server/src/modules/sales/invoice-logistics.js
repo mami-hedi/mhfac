@@ -76,7 +76,7 @@ export async function deliveryNoteState(conn, inv) {
   if (inv.status !== 'issued') reason = 'La facture doit être émise';
   else if (inv.order_id || inv.delivery_note_id) reason = 'Cette facture provient d\'une commande ou d\'un bon de livraison : la livraison est suivie par ce circuit';
   else if (active) reason = `Un bon de livraison existe déjà (${active.number ?? 'brouillon'})`;
-  else { const [d] = await conn.query(DELIVERABLE_SQL, [inv.id]); if (!d.length) reason = 'Aucune ligne livrable (services uniquement)'; }
+  else { const [d] = await conn.query(DELIVERABLE_SQL, [inv.id]); if (!d.length) reason = 'Les services ne nécessitent pas de bon de livraison'; }
   return { notes: bls.map((b) => ({ id: b.public_id, number: b.number, status: b.status, stockImpact: !!b.stock_impact })), can: !reason, reason };
 }
 
