@@ -32,32 +32,51 @@ const Item = ({ icon: Icon, children, disabled, ...props }) => (
   </button>
 );
 
-// Recherche globale : trouve les pages accessibles (la recherche dans les données arrive avec les modules).
+// Recherche globale : pages accessibles + données (clients, fournisseurs, articles, factures) selon les droits de l'utilisateur.
+// Raccourci : « / » ou Ctrl+K. Le serveur filtre par entreprise et par permission.
 function GlobalSearch() {
   const { can } = useAuth();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
-  const ref = useRef(null);
+  const [data, setData] = useState(null);
+  const ref = useRef(null); const input = useRef(null);
   useClickOutside(ref, () => setQ(''), !!q);
+  useEffect(() => {
+    const onKey = (e) => { if ((e.key === '/' || (e.key === 'k' && (e.ctrlKey || e.metaKey))) && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) { e.preventDefault(); input.current?.focus(); } };
+    window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  useEffect(() => {
+    const t = q.trim();
+    if (t.length < 2) { setData(null); return undefined; }
+    let live = true; const h = setTimeout(() => { api.get('/search', { params: { q: t } }).then((r) => { if (live) setData(r.data.data); }).catch(() => { if (live) setData(null); }); }, 250);
+    return () => { live = false; clearTimeout(h); };
+  }, [q]);
   const pages = useMemo(() => flatPages().filter((p) => !p.perm || can(p.perm)), [can]);
-  const results = q.trim()
-    ? pages.filter((p) => `${p.group ?? ''} ${p.label}`.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8)
-    : [];
+  const term = q.trim().toLowerCase();
+  const pageHits = term ? pages.filter((p) => `${p.group ?? ''} ${p.label}`.toLowerCase().includes(term)).slice(0, 4).map((p) => ({ key: `p${p.path}`, group: 'Pages', title: p.label, sub: p.group, path: p.path })) : [];
+  const hits = [
+    ...(data?.clients ?? []).map((c) => ({ key: `c${c.id}`, group: 'Clients', title: c.name, sub: [c.code, c.phone, c.taxId].filter(Boolean).join(' · '), path: `/clients?q=${encodeURIComponent(c.name)}` })),
+    ...(data?.suppliers ?? []).map((c) => ({ key: `s${c.id}`, group: 'Fournisseurs', title: c.name, sub: [c.code, c.phone].filter(Boolean).join(' · '), path: `/suppliers?q=${encodeURIComponent(c.name)}` })),
+    ...(data?.products ?? []).map((c) => ({ key: `a${c.id}`, group: 'Articles', title: c.name, sub: [c.sku, c.barcode].filter(Boolean).join(' · '), path: `/products?q=${encodeURIComponent(c.sku)}` })),
+    ...(data?.invoices ?? []).map((c) => ({ key: `i${c.id}`, group: 'Factures', title: c.number ?? 'Brouillon', sub: c.clientName, path: `/sales/invoices/${c.id}` })),
+    ...pageHits,
+  ];
   const go = (path) => { setQ(''); navigate(path); };
   return (
     <div ref={ref} className="relative hidden max-w-md flex-1 md:block">
       <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
-      <input value={q} onChange={(e) => setQ(e.target.value)} type="search" placeholder="Rechercher une page…" aria-label="Recherche globale"
-        onKeyDown={(e) => e.key === 'Enter' && results[0] && go(results[0].path)}
+      <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} type="search" placeholder="Rechercher client, article, facture…  ( / )" aria-label="Recherche globale"
+        onKeyDown={(e) => { if (e.key === 'Enter' && hits[0]) go(hits[0].path); if (e.key === 'Escape') setQ(''); }}
         className="w-full rounded-md border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/25" />
       {q.trim() && (
-        <ul className="absolute z-50 mt-1 w-full rounded-lg border border-slate-200 bg-white p-1 shadow-lg" role="listbox">
-          {results.length === 0 && <li className="px-3 py-2 text-sm text-slate-500">Aucune page trouvée</li>}
-          {results.map((p) => (
-            <li key={p.path}>
+        <ul className="absolute z-50 mt-1 max-h-96 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg" role="listbox">
+          {hits.length === 0 && <li className="px-3 py-2 text-sm text-slate-500">{term.length < 2 ? 'Saisissez au moins 2 caractères' : 'Aucun résultat'}</li>}
+          {hits.map((p, i) => (
+            <li key={p.key}>
+              {(i === 0 || hits[i - 1].group !== p.group) && <p className="px-3 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{p.group}</p>}
               <button onClick={() => go(p.path)} className="flex w-full flex-col rounded-md px-3 py-2 text-left text-sm hover:bg-slate-100">
-                <span className="font-medium text-slate-800">{p.label}</span>
-                {p.group && <span className="text-xs text-slate-500">{p.group}</span>}
+                <span className="font-medium text-slate-800">{p.title}</span>
+                {p.sub && <span className="text-xs text-slate-500">{p.sub}</span>}
               </button>
             </li>
           ))}

@@ -5,7 +5,7 @@ import { asyncHandler } from '../../middlewares/asyncHandler.js';
 import { authenticate, requirePermission } from '../../middlewares/auth.js';
 import { validate, asPatch } from '../../middlewares/validate.js';
 import { HttpError } from '../../utils/httpError.js';
-import { audit } from '../../core/audit.js';
+import { audit, diffChanges } from '../../core/audit.js';
 import { newPublicId } from '../../core/ids.js';
 import { nextNumber, formatCode } from '../../core/numbering.js';
 import { decimalField } from '../../core/money.js';
@@ -259,7 +259,7 @@ router.patch('/:id', requirePermission('product.write'), validate({ params: idPa
     const entries = Object.entries(set);
     if (entries.length) await conn.query(`UPDATE products SET ${entries.map(([k]) => `${k} = ?`).join(', ')} WHERE id = ? AND company_id = ?`, [...entries.map(([, v]) => v), cur.id, req.auth.companyId]);
     const action = b.status && b.status !== cur.status ? (b.status === 'archived' ? 'archive' : 'restore') : 'update';
-    await audit(conn, { companyId: req.auth.companyId, userId: req.auth.userId, action: `product.${action}`, entityType: 'products', entityId: cur.public_id, ip: req.ip, meta: { fields: Object.keys(b), previousSalePrice: 'salePrice' in b ? cur.sale_price : undefined } });
+    await audit(conn, { companyId: req.auth.companyId, userId: req.auth.userId, action: `product.${action}`, entityType: 'products', entityId: cur.public_id, ip: req.ip, meta: { fields: Object.keys(b), previousSalePrice: 'salePrice' in b ? cur.sale_price : undefined, changes: diffChanges({ sku: cur.sku, barcode: cur.barcode, name: cur.name, description: cur.description, salePrice: cur.sale_price, purchasePrice: cur.purchase_price, unit: cur.unit, status: cur.status }, b, ['sku', 'barcode', 'name', 'description', 'salePrice', 'purchasePrice', 'unit', 'status'].filter((k) => k in b)) } });
   });
   res.json({ data: dto(await findOne(pool, req.auth.companyId, req.params.id)) });
 }));

@@ -7,3 +7,13 @@ export async function audit(conn, { companyId = null, userId = null, action, ent
     [companyId, userId, action, entityType, entityId === null ? null : String(entityId), ip, meta ? JSON.stringify(meta) : null],
   );
 }
+
+// Anciennes/nouvelles valeurs : ne garde que les champs réellement modifiés (jamais de secret : n'appeler qu'avec des champs métier).
+export function diffChanges(before, after, keys) {
+  const out = {};
+  for (const k of keys) {
+    const b = before?.[k] ?? null; const a = after?.[k] ?? null;
+    if (String(b ?? '') !== String(a ?? '')) out[k] = { from: b, to: a };
+  }
+  return out;
+}

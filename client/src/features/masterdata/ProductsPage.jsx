@@ -112,7 +112,7 @@ function CategoriesModal({ categories, canWrite, canDelete, onClose, onChanged }
 
 export default function ProductsPage() {
   const { can } = useAuth();
-  const [filters, setFilters] = useState({ q: '', status: 'active', type: '', categoryId: '', page: 1 });
+  const [filters, setFilters] = useState({ q: new URLSearchParams(window.location.search).get('q') ?? '', status: 'active', type: '', categoryId: '', page: 1 });
   const q = useDebounced(filters.q);
   const [state, setState] = useState({ loading: true });
   const [refs, setRefs] = useState({ taxRates: [], categories: [] });

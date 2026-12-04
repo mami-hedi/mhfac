@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, BarChart3, ShoppingCart, ShoppingBag, CreditCard, Landmark, Percent, Users, Truck,
-  Tag, Boxes, FolderOpen, FileCheck2, Settings, ShieldCheck, Sparkles,
+  Tag, Boxes, FolderOpen, FileCheck2, Settings, ShieldCheck, Sparkles, ScrollText,
 } from 'lucide-react';
 
 // Source unique du menu ET des routes. `perm` : permission requise pour voir l'entrée ; `phase` : phase prévue.
@@ -64,6 +64,7 @@ export const NAV = [
   ] },
   { label: 'Administration', items: [
     { label: 'Utilisateurs et rôles', path: '/users', icon: ShieldCheck, perm: 'user.read', built: true },
+    { label: 'Journal d\'activité', path: '/audit', icon: ScrollText, perm: 'audit.read', built: true },
     { label: 'Taux de TVA', path: '/settings/taxes', icon: Percent, perm: 'tax_rate.read', built: true },
     { label: 'Paramètres', path: '/settings', icon: Settings, perm: 'settings.read', built: true },
     { label: 'Abonnement', path: '/subscription', icon: Sparkles, perm: 'subscription.read', built: true },

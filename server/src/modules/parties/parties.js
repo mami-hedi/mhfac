@@ -6,7 +6,7 @@ import { asyncHandler } from '../../middlewares/asyncHandler.js';
 import { authenticate, requirePermission } from '../../middlewares/auth.js';
 import { validate, asPatch } from '../../middlewares/validate.js';
 import { HttpError } from '../../utils/httpError.js';
-import { audit } from '../../core/audit.js';
+import { audit, diffChanges } from '../../core/audit.js';
 import { newPublicId } from '../../core/ids.js';
 import { nextNumber, formatCode } from '../../core/numbering.js';
 import { listQuerySchema, escapeLike, orderBy } from '../../core/list.js';
@@ -202,7 +202,7 @@ export function makePartiesModule({ table, perm, prefix, label, auditPrefix }) {
       if ('taxId' in req.body) await assertTaxIdFree(conn, req.auth.companyId, req.body.taxId, row.id);
       await conn.query(`UPDATE ${table} SET ${sets.join(', ')} WHERE id = ? AND company_id = ?`, [...vals, row.id, req.auth.companyId]);
       const action = req.body.status && req.body.status !== row.status ? (req.body.status === 'archived' ? 'archive' : 'restore') : 'update';
-      await audit(conn, { companyId: req.auth.companyId, userId: req.auth.userId, action: `${auditPrefix}.${action}`, entityType: table, entityId: row.public_id, ip: req.ip, meta: { fields: Object.keys(req.body) } });
+      await audit(conn, { companyId: req.auth.companyId, userId: req.auth.userId, action: `${auditPrefix}.${action}`, entityType: table, entityId: row.public_id, ip: req.ip, meta: { fields: Object.keys(req.body), changes: diffChanges(Object.fromEntries(Object.keys(req.body).map((k) => [k, k === 'status' ? row.status : row[COLS[k]]])), req.body, Object.keys(req.body)) } });
     });
     res.json({ data: dto(await findOne(pool, req.auth.companyId, req.params.id)) });
   }));

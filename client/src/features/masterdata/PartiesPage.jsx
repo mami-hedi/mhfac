@@ -72,7 +72,7 @@ function PartyForm({ cfg, party, onClose, onSaved }) {
 
 export default function PartiesPage({ cfg }) {
   const { can } = useAuth();
-  const [filters, setFilters] = useState({ q: '', status: 'active', page: 1 });
+  const [filters, setFilters] = useState({ q: new URLSearchParams(window.location.search).get('q') ?? '', status: 'active', page: 1 });
   const q = useDebounced(filters.q);
   const [state, setState] = useState({ loading: true });
   const [notice, setNotice] = useState({ tone: 'success', text: '' });

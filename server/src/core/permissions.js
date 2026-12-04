@@ -32,6 +32,7 @@ const MATRIX = {
   report:           { owner: 'r', admin: 'r', accountant: 'r', sales: 'r', stock_manager: 'r', read_only: 'r' },
   einvoice:         { owner: 'rwv',  admin: 'rwv',  accountant: 'rwv', sales: 'r',   read_only: 'r' },
   user:             { owner: 'rwd',  admin: 'rw' },
+  audit:            { owner: 'r',    admin: 'r' },
   settings:         { owner: 'rw',   admin: 'rw' },
   tax_rate:         { owner: 'rwd', admin: 'rwd', accountant: 'rwd', sales: 'r', stock_manager: 'r', read_only: 'r' },
   subscription:     { owner: 'rw',   admin: 'r' },
