@@ -104,11 +104,15 @@ export default function UsersPage() {
                 <td className="px-4 py-3"><Badge tone={m.status === 'active' ? 'green' : 'red'}>{m.status === 'active' ? 'Actif' : 'Désactivé'}</Badge></td>
                 <td className="px-4 py-3 text-slate-600">{formatDate(m.lastLoginAt)}</td>
                 <td className="px-4 py-3 text-right">
-                  {canManage(m) && (
+                  {canManage(m) && (<div className="flex flex-wrap justify-end gap-2">
+                    {m.status === 'active' && <Button variant="secondary" loading={busy === `pw-${m.id}`}
+                      onClick={() => { if (window.confirm(`Envoyer à ${m.email} un e-mail de réinitialisation du mot de passe ? Le lien est à usage unique et valable 2 heures. Vous ne verrez jamais le nouveau mot de passe.`)) act(`pw-${m.id}`, () => api.post(`/users/${m.id}/password-reset`), `Un e-mail avec un lien à usage unique a été envoyé à ${m.email}.`); }}>Réinitialiser le mot de passe</Button>}
+                    <Button variant="secondary" loading={busy === `rs-${m.id}`}
+                      onClick={() => { if (window.confirm(`Fermer toutes les sessions de ${m.fullName} ? Il/elle devra se reconnecter.`)) act(`rs-${m.id}`, () => api.post(`/users/${m.id}/revoke-sessions`), 'Sessions fermées.'); }}>Fermer les sessions</Button>
                     <Button variant={m.status === 'active' ? 'secondary' : 'primary'} loading={busy === `st-${m.id}`}
                       onClick={() => act(`st-${m.id}`, () => api.patch(`/users/${m.id}/status`, { status: m.status === 'active' ? 'disabled' : 'active' }), m.status === 'active' ? 'Accès désactivé.' : 'Accès réactivé.')}>
                       {m.status === 'active' ? 'Désactiver' : 'Réactiver'}
-                    </Button>
+                    </Button></div>
                   )}
                 </td>
               </tr>

@@ -11,7 +11,7 @@ export function AuthProvider({ children }) {
   const loadMe = useCallback(async () => {
     const { data } = await api.get('/auth/me');
     const d = data.data;
-    setState({ status: 'authenticated', user: d.user, company: d.company, role: d.role, permissions: new Set(d.permissions), memberships: d.memberships });
+    setState({ status: 'authenticated', user: d.user, company: d.company, role: d.role, permissions: new Set(d.permissions), memberships: d.memberships, idleTimeoutMinutes: d.idleTimeoutMinutes ?? 0 });
   }, []);
 
   const applySession = useCallback(async (session) => {
@@ -30,8 +30,8 @@ export function AuthProvider({ children }) {
     ...state,
     can: (p) => state.permissions.has(p),
     reload: loadMe,
-    async login({ email, password, companyId }) {
-      const r = await api.post('/auth/login', { email, password, companyId });
+    async login({ email, password, companyId, totpCode }) {
+      const r = await api.post('/auth/login', { email, password, companyId, ...(totpCode ? { totpCode } : {}) });
       await applySession(r.data.data);
     },
     async register(payload) {
@@ -46,7 +46,8 @@ export function AuthProvider({ children }) {
       const r = await api.post('/auth/switch-company', { companyId });
       await applySession(r.data.data);
     },
-    async logout() {
+    async logout({ idle = false } = {}) {
+      if (idle) { try { sessionStorage.setItem('mhfac_idle', '1'); } catch { /* sans stockage : pas de message, la déconnexion reste effective */ } }
       try { await api.post('/auth/logout'); } catch { /* la session locale est supprimée quoi qu'il arrive */ }
       setAccessToken(null);
       setState(ANON);

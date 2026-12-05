@@ -1,3 +1,4 @@
+import { getSettings } from '../companies/settings.js';
 import { seedDefaultTaxRates } from '../tax-rates/tax-rates.routes.js';
 import { pool, withTransaction } from '../../config/db.js';
 import { env } from '../../config/env.js';
@@ -7,6 +8,7 @@ import { clientUrl, sendMail } from '../../core/mailer.js';
 import { DUMMY_HASH, hashPassword, passwordSchema, verifyPassword } from '../../core/password.js';
 import { randomToken, sha256, signAccessToken } from '../../core/tokens.js';
 import { HttpError } from '../../utils/httpError.js';
+import { checkSecondFactor } from './twofactor.service.js';
 
 import { ensureSubscription } from '../../core/plan.js';
 const DAY = 86_400_000;
@@ -114,7 +116,7 @@ export async function registerCompany(input, ctx) {
   return out.session;
 }
 
-export async function login({ email, password, companyId }, ctx) {
+export async function login({ email, password, companyId, totpCode }, ctx) {
   const [[user]] = await pool.query('SELECT * FROM users WHERE email = ?', [email]);
   if (!user) {
     await verifyPassword(password, DUMMY_HASH); // meme duree de reponse qu'un vrai compte
@@ -136,6 +138,17 @@ export async function login({ email, password, companyId }, ctx) {
     throw new HttpError(401, 'INVALID_CREDENTIALS', 'E-mail ou mot de passe incorrect');
   }
   if (user.status !== 'active') throw new HttpError(403, 'ACCOUNT_DISABLED', 'Compte désactivé');
+
+  // Double authentification : mot de passe correct mais second facteur manquant → on le demande (sans compter d'échec) ; second facteur faux → compte comme un échec (verrouillage).
+  if (user.totp_enabled_at) {
+    if (!totpCode) throw new HttpError(401, 'TOTP_REQUIRED', 'Entrez le code de votre application d\'authentification (ou un code de secours)');
+    if (!(await checkSecondFactor(user, totpCode))) {
+      const failures = user.failed_login_count + 1; const lock = failures >= env.LOGIN_MAX_FAILURES;
+      await pool.query('UPDATE users SET failed_login_count = ?, locked_until = ? WHERE id = ?', [lock ? 0 : failures, lock ? addMs(env.LOGIN_LOCK_MINUTES * 60_000) : null, user.id]);
+      await audit(null, { userId: user.id, action: lock ? 'auth.account_locked' : 'auth.2fa_failed', ip: ctx.ip });
+      throw new HttpError(401, 'INVALID_TOTP', 'Code incorrect ou expiré');
+    }
+  }
 
   const [companies] = await pool.query(
     `SELECT c.* FROM company_members cm JOIN companies c ON c.id = cm.company_id
@@ -169,6 +182,13 @@ export async function refresh(rawToken, ctx) {
       return { error: 'REUSED' };
     }
     if (row.expires_at < new Date()) return { error: 'EXPIRED' };
+    // Inactivité : au-delà du délai réglé par l'entreprise (+ marge de 5 min pour le rythme des signaux d'activité), la session entière est révoquée.
+    const idle = await idleExceeded(conn, row);
+    if (idle) {
+      await conn.query('UPDATE refresh_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL', [new Date(), row.family_id]);
+      await audit(conn, { companyId: row.company_id, userId: row.user_id, action: 'auth.session_idle_expired', ip: ctx.ip });
+      return { error: 'IDLE' };
+    }
 
     const [[user]] = await conn.query('SELECT * FROM users WHERE id = ?', [row.user_id]);
     const [[company]] = await conn.query('SELECT * FROM companies WHERE id = ?', [row.company_id]);
@@ -182,8 +202,36 @@ export async function refresh(rawToken, ctx) {
     }
     return { session };
   });
+  if (outcome.error === 'IDLE') throw new HttpError(401, 'SESSION_IDLE', 'Session fermée pour cause d\'inactivité, reconnectez-vous');
   if (outcome.error) throw new HttpError(401, 'INVALID_SESSION', 'Session expirée, reconnectez-vous');
   return outcome.session;
+}
+
+const IDLE_GRACE_MS = 5 * 60_000;
+async function idleExceeded(conn, row) {
+  const { security } = await getSettings(row.company_id, conn);
+  const minutes = Number(security?.idleTimeoutMinutes ?? 0);
+  if (!minutes) return false;
+  const last = row.last_activity_at ? new Date(row.last_activity_at).getTime() : new Date(row.created_at).getTime();
+  return Date.now() - last > minutes * 60_000 + IDLE_GRACE_MS;
+}
+
+// Signal d'activité (appelé par le client lorsque l'utilisateur utilise réellement l'application) : repousse l'échéance d'inactivité.
+export async function touchActivity(rawToken, ctx) {
+  if (!rawToken) throw new HttpError(401, 'UNAUTHENTICATED', 'Session absente');
+  const outcome = await withTransaction(async (conn) => {
+    const [[row]] = await conn.query('SELECT * FROM refresh_tokens WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ? FOR UPDATE', [sha256(rawToken), new Date()]);
+    if (!row) return 'INVALID';
+    if (await idleExceeded(conn, row)) {
+      await conn.query('UPDATE refresh_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL', [new Date(), row.family_id]);
+      await audit(conn, { companyId: row.company_id, userId: row.user_id, action: 'auth.session_idle_expired', ip: ctx.ip });
+      return 'IDLE';
+    }
+    await conn.query('UPDATE refresh_tokens SET last_activity_at = ? WHERE id = ?', [new Date(), row.id]);
+    return 'OK';
+  });
+  if (outcome === 'IDLE') throw new HttpError(401, 'SESSION_IDLE', 'Session fermée pour cause d\'inactivité, reconnectez-vous');
+  if (outcome !== 'OK') throw new HttpError(401, 'INVALID_SESSION', 'Session expirée, reconnectez-vous');
 }
 
 export async function logout(rawToken) {
@@ -310,6 +358,7 @@ export async function me(auth) {
     role: auth.role,
     permissions: [...auth.permissions].sort(),
     memberships: memberships.map((m) => ({ companyId: m.public_id, name: m.name, role: m.role })),
+    idleTimeoutMinutes: Number((await getSettings(auth.companyId)).security?.idleTimeoutMinutes ?? 0),
   };
 }
 

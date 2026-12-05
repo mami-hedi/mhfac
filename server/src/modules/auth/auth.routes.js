@@ -51,6 +51,11 @@ router.post('/refresh', asyncHandler(async (req, res) => {
   }
 }));
 
+router.post('/activity', asyncHandler(async (req, res) => {
+  await svc.touchActivity(req.cookies?.[COOKIE], ctxOf(req));
+  res.status(204).end();
+}));
+
 router.post('/logout', asyncHandler(async (req, res) => {
   await svc.logout(req.cookies?.[COOKIE]);
   res.clearCookie(COOKIE, { ...cookieOpts, maxAge: undefined });
@@ -76,6 +81,14 @@ const perUserVerify = rateLimit({
   windowMs: 60 * 60_000, limit: 3, standardHeaders: false, legacyHeaders: false, message: tooMany,
   keyGenerator: (req) => `rv:${req.auth?.userId ?? req.ip}`,
 });
+// Double authentification (TOTP) : réservée à l'utilisateur connecté ; les tentatives de code sont limitées (anti force brute).
+import * as tf from './twofactor.service.js';
+const twoFaLimit = rateLimit({ windowMs: 15 * 60_000, limit: 10, standardHeaders: false, legacyHeaders: false, message: tooMany, keyGenerator: (req) => `2fa:${req.auth?.userId ?? req.ip}` });
+router.get('/2fa', authenticate, asyncHandler(async (req, res) => res.json({ data: await tf.status(req.auth) })));
+router.post('/2fa/setup', authenticate, twoFaLimit, asyncHandler(async (req, res) => res.json({ data: await tf.setup(req.auth) })));
+router.post('/2fa/enable', authenticate, twoFaLimit, validate({ body: s.totpCodeSchema }), asyncHandler(async (req, res) => res.json({ data: await tf.enable(req.auth, req.body, ctxOf(req)) })));
+router.post('/2fa/disable', authenticate, twoFaLimit, validate({ body: s.disable2faSchema }), asyncHandler(async (req, res) => { await tf.disable(req.auth, req.body, ctxOf(req)); res.status(204).end(); }));
+
 router.post('/resend-verification', authenticate, perUserVerify, asyncHandler(async (req, res) => {
   res.json({ data: await svc.resendVerification(req.auth) });
 }));

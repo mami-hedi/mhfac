@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, BarChart3, ShoppingCart, ShoppingBag, CreditCard, Landmark, Percent, Users, Truck,
-  Tag, Boxes, FolderOpen, FileCheck2, Settings, ShieldCheck, Sparkles, ScrollText,
+  Tag, Boxes, FolderOpen, FileCheck2, Settings, ShieldCheck, Sparkles, ScrollText, TrendingUp,
 } from 'lucide-react';
 
 // Source unique du menu ET des routes. `perm` : permission requise pour voir l'entrée ; `phase` : phase prévue.
@@ -9,6 +9,7 @@ export const NAV = [
   { label: 'Général', items: [
     { label: 'Tableau de bord', path: '/', icon: LayoutDashboard, built: true },
     { label: 'Rapports et statistiques', path: '/reports', icon: BarChart3, perm: 'report.read', built: true },
+    { label: 'Marges et rentabilité', path: '/margins', icon: TrendingUp, perm: 'margin.read', built: true },
   ] },
   { label: 'Commerce', items: [
     { label: 'Ventes', icon: ShoppingCart, children: [
@@ -64,6 +65,7 @@ export const NAV = [
   ] },
   { label: 'Administration', items: [
     { label: 'Utilisateurs et rôles', path: '/users', icon: ShieldCheck, perm: 'user.read', built: true },
+    { label: 'Sécurité et sessions', path: '/security', icon: ShieldCheck, perm: 'user.write', built: true },
     { label: 'Journal d\'activité', path: '/audit', icon: ScrollText, perm: 'audit.read', built: true },
     { label: 'Taux de TVA', path: '/settings/taxes', icon: Percent, perm: 'tax_rate.read', built: true },
     { label: 'Paramètres', path: '/settings', icon: Settings, perm: 'settings.read', built: true },

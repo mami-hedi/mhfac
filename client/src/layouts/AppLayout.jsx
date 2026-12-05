@@ -3,11 +3,13 @@ import { useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import Header from './Header.jsx';
 import Sidebar from './Sidebar.jsx';
+import IdleGuard from './IdleGuard.jsx';
 
 export default function AppLayout() {
   const [menu, setMenu] = useState(false);
   return (
     <div className="min-h-screen bg-slate-50">
+      <IdleGuard />
       <Sidebar open={menu} onClose={() => setMenu(false)} />
       <div className="lg:pl-64">
         <Header onMenu={() => setMenu(true)} />

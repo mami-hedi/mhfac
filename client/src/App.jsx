@@ -19,6 +19,8 @@ const VerifyEmailPage = lazy(() => import('./pages/auth/VerifyEmailPage.jsx'));
 const AcceptInvitationPage = lazy(() => import('./pages/auth/AcceptInvitationPage.jsx'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'));
 const UsersPage = lazy(() => import('./pages/UsersPage.jsx'));
+const MarginsPage = lazy(() => import('./features/margins/MarginsPage.jsx'));
+const SecurityPage = lazy(() => import('./features/security/SecurityPage.jsx'));
 const AuditPage = lazy(() => import('./features/audit/AuditPage.jsx'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage.jsx'));
 const ClientsPage = lazy(() => import('./features/masterdata/ClientsPage.jsx'));
@@ -90,6 +92,7 @@ export default function App() {
       <Route element={<RequireAuth landing={<LandingPage />} />}>
         <Route element={<AppLayout />}>
           <Route index element={<DashboardPage />} />
+          <Route path="/security" element={<RequirePermission perm="user.write"><SecurityPage /></RequirePermission>} />
           <Route path="/audit" element={<RequirePermission perm="audit.read"><AuditPage /></RequirePermission>} />
           <Route path="/users" element={<RequirePermission perm="user.read"><UsersPage /></RequirePermission>} />
           <Route path="/clients" element={<RequirePermission perm="client.read"><ClientsPage /></RequirePermission>} />
@@ -153,6 +156,7 @@ export default function App() {
           <Route path="/platform/companies" element={<RequirePlatformAdmin><PlatformCompanies /></RequirePlatformAdmin>} />
           <Route path="/platform/companies/:id" element={<RequirePlatformAdmin><PlatformCompany /></RequirePlatformAdmin>} />
           <Route path="/platform/plans" element={<RequirePlatformAdmin><PlatformPlans /></RequirePlatformAdmin>} />
+          <Route path="/margins" element={<RequirePermission perm="margin.read"><MarginsPage /></RequirePermission>} />
           <Route path="/reports" element={<RequirePermission perm="report.read"><ReportsPage /></RequirePermission>} />
           <Route path="/sales/returns" element={<RequirePermission perm="sales_return.read"><ReturnList key="ret-sales" kind="sales" /></RequirePermission>} />
           <Route path="/sales/returns/:id" element={<RequirePermission perm="sales_return.read"><ReturnView key="retv-sales" kind="sales" /></RequirePermission>} />

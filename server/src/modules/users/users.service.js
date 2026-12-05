@@ -127,3 +127,92 @@ export async function listRoles() {
   const [rows] = await pool.query('SELECT code, name FROM roles ORDER BY id');
   return rows;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Sessions, historique des connexions, réinitialisation du mot de passe par un administrateur.
+// Aucun jeton, mot de passe ni donnée sensible n'est exposé : navigateur résumé, adresse IP partiellement masquée.
+// ---------------------------------------------------------------------------------------------
+const device = (ua = '') => {
+  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Navigateur';
+  const os = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Système inconnu';
+  return `${browser} · ${os}`;
+};
+const maskIp = (ip) => { if (!ip) return null; if (ip.includes(':')) return `${ip.split(':').slice(0, 3).join(':')}:…`; const p = ip.split('.'); return p.length === 4 ? `${p[0]}.${p[1]}.${p[2]}.•••` : ip; };
+
+// Une session = une famille de jetons ; sa ligne « courante » est le jeton non révoqué et non expiré.
+export async function listSessions(auth) {
+  const [rows] = await pool.query(
+    `SELECT t.family_id, t.user_agent, t.ip, t.created_at, t.last_activity_at, u.public_id AS user_pid, u.full_name, u.email,
+            (SELECT MIN(f.created_at) FROM refresh_tokens f WHERE f.family_id = t.family_id) AS started_at
+       FROM refresh_tokens t JOIN users u ON u.id = t.user_id
+      WHERE t.company_id = ? AND t.revoked_at IS NULL AND t.expires_at > ? ORDER BY t.last_activity_at DESC`,
+    [auth.companyId, new Date()],
+  );
+  return rows.map((r) => ({ id: r.family_id, userId: r.user_pid, userName: r.full_name, email: r.email, device: device(r.user_agent ?? ''), ip: maskIp(r.ip),
+    startedAt: r.started_at, lastActivityAt: r.last_activity_at ?? r.created_at }));
+}
+
+async function revokeFamilies(conn, auth, where, args, action, meta, ip, targetUserId) {
+  const [res] = await conn.query(`UPDATE refresh_tokens SET revoked_at = ? WHERE company_id = ? AND revoked_at IS NULL AND ${where}`, [new Date(), auth.companyId, ...args]);
+  await audit(conn, { companyId: auth.companyId, userId: auth.userId, action, entityType: 'user', entityId: targetUserId ?? null, ip, meta: { ...meta, sessions: res.affectedRows } });
+  return res.affectedRows;
+}
+
+export async function revokeSession(auth, familyId, ip) {
+  return withTransaction(async (conn) => {
+    const [[t]] = await conn.query('SELECT user_id FROM refresh_tokens WHERE family_id = ? AND company_id = ? LIMIT 1', [familyId, auth.companyId]);
+    if (!t) throw new HttpError(404, 'NOT_FOUND', 'Session introuvable');
+    const [[m]] = await conn.query('SELECT r.code AS role FROM company_members cm JOIN roles r ON r.id = cm.role_id WHERE cm.user_id = ? AND cm.company_id = ?', [t.user_id, auth.companyId]);
+    if (m && t.user_id !== auth.userId) assertCanManageTarget(auth.role, m.role);
+    await revokeFamilies(conn, auth, 'family_id = ?', [familyId], 'session.revoked', {}, ip, t.user_id);
+  });
+}
+
+export async function revokeUserSessions(auth, userPublicId, ip) {
+  return withTransaction(async (conn) => {
+    const m = await findMember(conn, auth.companyId, userPublicId);
+    if (m.user_id !== auth.userId) assertCanManageTarget(auth.role, m.role);
+    return revokeFamilies(conn, auth, 'user_id = ?', [m.user_id], 'session.revoked_all', {}, ip, m.user_id);
+  });
+}
+
+// Historique : connexions réussies de l'entreprise + tentatives échouées / comptes verrouillés de ses membres.
+export async function loginHistory(auth, { page, limit, userId }) {
+  const where = "a.action IN ('auth.login','auth.login_failed','auth.account_locked','auth.login_blocked','auth.session_idle_expired') AND (a.company_id = ? OR a.user_id IN (SELECT user_id FROM company_members WHERE company_id = ?))";
+  const args = [auth.companyId, auth.companyId];
+  let extra = ''; if (userId) { extra = ' AND u.public_id = ?'; args.push(userId); }
+  const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id WHERE ${where}${extra}`, args);
+  const [rows] = await pool.query(`SELECT a.created_at, a.action, a.ip, u.public_id AS user_pid, u.full_name, u.email FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id WHERE ${where}${extra} ORDER BY a.id DESC LIMIT ? OFFSET ?`, [...args, limit, (page - 1) * limit]);
+  const label = { 'auth.login': 'Connexion réussie', 'auth.login_failed': 'Échec de connexion', 'auth.account_locked': 'Compte verrouillé (trop d\'essais)', 'auth.login_blocked': 'Connexion refusée (compte verrouillé)', 'auth.session_idle_expired': 'Session fermée (inactivité)' };
+  return { data: rows.map((r) => ({ at: r.created_at, userId: r.user_pid, userName: r.full_name, email: r.email, event: r.action, label: label[r.action], success: r.action === 'auth.login', ip: maskIp(r.ip) })),
+    meta: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) } };
+}
+
+// Réinitialisation déclenchée par un administrateur : un lien temporaire à usage unique est envoyé PAR E-MAIL à l'utilisateur.
+// L'administrateur ne voit jamais le lien ni aucun mot de passe ; l'ancien mot de passe reste valable jusqu'à ce que l'utilisateur en choisisse un nouveau.
+export async function requestPasswordReset(auth, userPublicId, ip) {
+  const m = await withTransaction(async (conn) => {
+    const m = await findMember(conn, auth.companyId, userPublicId);
+    if (m.user_id === auth.userId) throw new HttpError(422, 'SELF_CHANGE', 'Pour votre propre compte, utilisez « Mot de passe oublié » ou « Changer le mot de passe »');
+    assertCanManageTarget(auth.role, m.role);
+    if (m.status !== 'active') throw new HttpError(422, 'USER_DISABLED', 'Cet utilisateur est désactivé');
+    const [[recent]] = await conn.query("SELECT COUNT(*) AS n FROM email_tokens WHERE user_id = ? AND type = 'password_reset' AND created_at > ?", [m.user_id, new Date(Date.now() - 3_600_000)]);
+    if (recent.n >= 3) throw new HttpError(429, 'TOO_MANY_REQUESTS', 'Trop de demandes pour cet utilisateur : réessayez dans une heure');
+    return m;
+  });
+  const [[user]] = await pool.query('SELECT id, email, full_name FROM users WHERE id = ?', [m.user_id]);
+  const raw = randomToken();
+  await withTransaction(async (conn) => {
+    await conn.query("UPDATE email_tokens SET used_at = ? WHERE user_id = ? AND type = 'password_reset' AND used_at IS NULL", [new Date(), user.id]); // un seul lien valable à la fois
+    await conn.query("INSERT INTO email_tokens (user_id, type, token_hash, expires_at) VALUES (?, 'password_reset', ?, ?)", [user.id, sha256(raw), new Date(Date.now() + 2 * 3_600_000)]);
+    await audit(conn, { companyId: auth.companyId, userId: auth.userId, action: 'user.password_reset_requested', entityType: 'user', entityId: user.id, ip });
+  });
+  try {
+    await sendMail({ to: user.email, subject: 'MHFac : réinitialisation de votre mot de passe',
+      text: `Un administrateur de votre entreprise a demandé la réinitialisation de votre mot de passe.\nChoisissez-en un nouveau : ${clientUrl(`/reset-password?token=${raw}`)}\n(lien à usage unique, valable 2 h ; ignorez ce message si vous ne l'attendiez pas)` });
+  } catch (e) {
+    await pool.query("UPDATE email_tokens SET used_at = ? WHERE token_hash = ?", [new Date(), sha256(raw)]);
+    throw new HttpError(502, 'MAIL_FAILED', 'L\'e-mail n\'a pas pu être envoyé : vérifiez la configuration d\'envoi puis réessayez');
+  }
+  return { email: user.email.replace(/^(.).*(@.*)$/, '$1•••$2') };
+}

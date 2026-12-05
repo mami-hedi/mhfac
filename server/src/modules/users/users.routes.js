@@ -23,6 +23,14 @@ router.post('/invitations', requirePermission('user.write'),
 router.delete('/invitations/:id', requirePermission('user.write'), validate({ params: idParam }),
   asyncHandler(async (req, res) => { await svc.revokeInvitation(req.auth, req.params.id, req.ip); res.status(204).end(); }));
 
+const sessionParam = z.object({ id: z.string().uuid() });
+router.get('/sessions', requirePermission('user.write'), asyncHandler(async (req, res) => res.json({ data: await svc.listSessions(req.auth) })));
+router.delete('/sessions/:id', requirePermission('user.write'), validate({ params: sessionParam }), asyncHandler(async (req, res) => { await svc.revokeSession(req.auth, req.params.id, req.ip); res.status(204).end(); }));
+router.get('/login-history', requirePermission('user.write'), validate({ query: z.object({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(30), userId: z.string().uuid().optional() }) }),
+  asyncHandler(async (req, res) => res.json(await svc.loginHistory(req.auth, req.query))));
+router.post('/:id/revoke-sessions', requirePermission('user.write'), validate({ params: idParam }), asyncHandler(async (req, res) => res.json({ data: { revoked: await svc.revokeUserSessions(req.auth, req.params.id, req.ip) } })));
+router.post('/:id/password-reset', requirePermission('user.write'), validate({ params: idParam }), asyncHandler(async (req, res) => res.status(202).json({ data: await svc.requestPasswordReset(req.auth, req.params.id, req.ip) })));
+
 router.patch('/:id/role', requirePermission('user.write'), validate({ params: idParam, body: z.object({ roleCode }) }),
   asyncHandler(async (req, res) => { await svc.changeRole(req.auth, req.params.id, req.body.roleCode, req.ip); res.status(204).end(); }));
 router.patch('/:id/status', requirePermission('user.write'), validate({ params: idParam, body: z.object({ status: z.enum(['active', 'disabled']) }) }),

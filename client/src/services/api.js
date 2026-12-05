@@ -27,7 +27,7 @@ export function refreshSession() {
   return refreshing;
 }
 
-const NO_RETRY = ['/auth/login', '/auth/refresh', '/auth/register-company', '/auth/accept-invitation'];
+const NO_RETRY = ['/auth/login', '/auth/refresh', '/auth/activity', '/auth/register-company', '/auth/accept-invitation'];
 
 api.interceptors.response.use((r) => r, async (err) => {
   const cfg = err.config;

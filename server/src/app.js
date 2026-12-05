@@ -11,6 +11,7 @@ import companiesRoutes from './modules/companies/companies.routes.js';
 import usersRoutes from './modules/users/users.routes.js';
 import auditRoutes from './modules/audit/audit.routes.js';
 import searchRoutes from './modules/search/search.routes.js';
+import marginsRoutes from './modules/margins/margins.routes.js';
 import clientsRoutes from './modules/clients/clients.routes.js';
 import suppliersRoutes from './modules/suppliers/suppliers.routes.js';
 import productsRoutes from './modules/products/products.routes.js';
@@ -78,6 +79,7 @@ export function createApp() {
   v1.use('/users', usersRoutes);
   v1.use('/audit-logs', auditRoutes);
   v1.use('/search', searchRoutes);
+  v1.use('/margins', marginsRoutes);
   v1.use('/dashboard', dashboardRoutes);
   v1.use('/clients', clientsRoutes);
   v1.use('/suppliers', suppliersRoutes);

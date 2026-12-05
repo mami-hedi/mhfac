@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS = {
   sales: { fodecEnabled: false, fodecRate: '1.00', stampDutyEnabled: false, stampDutyAmount: '0.000', defaultWithholdingPct: '0.00', quoteValidityDays: 30, defaultPaymentTermsDays: 0, defaultTerms: '', legalMentions: '', paymentInfo: '' },
   numbering: {}, // numérotation des documents (par type) : géré uniquement par /companies/current/numbering
   reminders: { auto: false, firstAfterDays: 3, repeatEveryDays: 7, maxCount: 3 }, // relances automatiques des factures impayées : désactivées par défaut (choix de la société)
+  security: { idleTimeoutMinutes: 60 }, // déconnexion automatique après inactivité (minutes ; 0 = désactivée)
   stock: { allowNegative: true }, // choix produit : stock négatif autorisé par défaut (alerte dans l'inventaire) ; désactivable
 };
 
@@ -41,6 +42,7 @@ export const settingsPatchSchema = z.object({
     quoteValidityDays: z.coerce.number().int().min(1).max(365), defaultPaymentTermsDays: z.coerce.number().int().min(0).max(365),
     defaultTerms: txt(3000), legalMentions: txt(3000), paymentInfo: txt(1000),
   }).partial(),
+  security: z.object({ idleTimeoutMinutes: z.coerce.number().int().refine((n) => n === 0 || (n >= 5 && n <= 480), '0 (désactivée) ou entre 5 et 480 minutes') }).partial(),
   stock: z.object({ allowNegative: z.boolean() }).partial(),
   reminders: z.object({ auto: z.boolean(), firstAfterDays: z.coerce.number().int().min(1).max(90), repeatEveryDays: z.coerce.number().int().min(1).max(90), maxCount: z.coerce.number().int().min(1).max(10) }).partial(),
 }).partial().refine((o) => Object.values(o).some((x) => x !== undefined), 'Aucune modification');

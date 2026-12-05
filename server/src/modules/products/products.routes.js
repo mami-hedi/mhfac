@@ -79,7 +79,17 @@ function normalizeRules(d) {
 
 async function insertOne(conn, auth, d, ip) {
   normalizeRules(d);
-  const sku = d.sku ?? formatCode('ART', await nextNumber(conn, auth.companyId, 'products_sku'));
+  let sku = d.sku;
+  if (!sku) {
+    // Code automatique : on saute les codes déjà pris (SKU saisis ou importés à la main, ex. ART-00001). Sans cela, le compteur
+    // — annulé avec la transaction en cas d'échec — retombait toujours sur le même code occupé : « Ce SKU existe déjà » à chaque création.
+    for (let i = 0; i < 5000; i++) {
+      const cand = formatCode('ART', await nextNumber(conn, auth.companyId, 'products_sku'));
+      const [[hit]] = await conn.query('SELECT id FROM products WHERE company_id = ? AND sku = ? LIMIT 1', [auth.companyId, cand]);
+      if (!hit) { sku = cand; break; }
+    }
+    if (!sku) throw new HttpError(409, 'SKU_GENERATION_FAILED', 'Impossible de générer un code article libre : saisissez un SKU manuellement');
+  }
   await assertUnique(conn, auth.companyId, 'sku', sku, null, 'Ce SKU existe déjà');
   await assertUnique(conn, auth.companyId, 'barcode', d.barcode, null, 'Ce code-barres existe déjà');
   const categoryId = await resolveRef(conn, 'product_categories', auth.companyId, d.categoryId ?? null, 'Catégorie');
