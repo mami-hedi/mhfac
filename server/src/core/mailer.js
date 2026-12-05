@@ -43,4 +43,4 @@ async function sendViaResend({ to, subject, text, attachments, replyTo }) {
   }
 }
 
-export const clientUrl = (path) => `${env.clientOrigins[0]}${path}`;
+export const clientUrl = (path) => `${env.publicAppUrl || env.clientOrigins[0]}${path}`;

@@ -4,6 +4,8 @@ const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(0).default(4000),
   CLIENT_URL: z.string().default('http://localhost:5173'),
+  // Adresse publique utilisée dans les liens des e-mails (invitation, mot de passe). Défaut : première valeur de CLIENT_URL.
+  PUBLIC_APP_URL: z.string().optional(),
   DB_HOST: z.string().default('127.0.0.1'),
   DB_PORT: z.coerce.number().int().default(3306),
   DB_USER: z.string().min(1),
@@ -57,4 +59,5 @@ export const env = {
   isProd: parsed.data.NODE_ENV === 'production',
   dbSsl: parsed.data.DB_SSL === 'true' ? (parsed.data.DB_SSL_CA ? { ca: parsed.data.DB_SSL_CA.replace(/\\n/g, '\n'), rejectUnauthorized: true } : { rejectUnauthorized: true }) : undefined,
   clientOrigins: parsed.data.CLIENT_URL.split(',').map((s) => s.trim()),
+  publicAppUrl: (parsed.data.PUBLIC_APP_URL || '').trim().replace(/\/+$/, ''),
 };

@@ -137,7 +137,7 @@ export default function UsersPage() {
 
       <RightsMatrix />
 
-      {invite && <InviteModal roles={assignable} onClose={() => setInvite(false)} onDone={(email) => { setInvite(false); setNotice({ tone: 'success', text: `Invitation envoyée à ${email}. (En développement, le lien s'affiche dans la console du serveur.)` }); load(); }} />}
+      {invite && <InviteModal roles={assignable} onClose={() => setInvite(false)} onDone={(email) => { setInvite(false); setNotice({ tone: 'success', text: `Invitation envoyée à ${email}.` }); load(); }} />}
     </>
   );
 }
