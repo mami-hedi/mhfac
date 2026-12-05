@@ -6,6 +6,7 @@ export const sentMails = []; // utilise par les tests (provider console)
 
 // Provider "console" : affiche le message (dev/test). Provider "smtp" : envoi reel.
 export async function sendMail({ to, subject, text, attachments, replyTo }) {
+  subject = String(subject ?? '').replace(/[\r\n\u2028\u2029]+/g, ' ').trim().slice(0, 250); // défense en profondeur : aucun saut de ligne ne peut entrer dans un en-tête (injection d'en-têtes)
   if (env.MAIL_PROVIDER === 'resend') return sendViaResend({ to, subject, text, attachments, replyTo });
   if (env.MAIL_PROVIDER === 'smtp') {
     transport ??= nodemailer.createTransport({

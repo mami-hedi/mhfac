@@ -16,6 +16,7 @@ export const escapeLike = (s) => s.replace(/[\\%_]/g, '\\$&');
 
 // Tri : seules les colonnes de la liste blanche sont acceptees (jamais de SQL venant du client).
 export function orderBy(sort, order, allowed, fallback) {
-  const col = allowed[sort] ?? allowed[fallback];
-  return `${col} ${order === 'desc' ? 'DESC' : 'ASC'}, ${allowed.id ?? 'id'} ASC`;
+  const own = (k) => (typeof k === 'string' && Object.hasOwn(allowed, k) ? allowed[k] : undefined); // Object.hasOwn : « constructor », « __proto__ »… ne doivent jamais finir dans le SQL
+  const col = own(sort) ?? own(fallback);
+  return `${col} ${order === 'desc' ? 'DESC' : 'ASC'}, ${own('id') ?? 'id'} ASC`;
 }

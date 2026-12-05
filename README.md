@@ -50,7 +50,7 @@ Le client en développement relaie `/api` vers le serveur (proxy Vite) : aucune 
 | --- | --- | --- |
 | server | `npm run dev` | API avec rechargement |
 | server | `npm run migrate` / `migrate:status` | Applique / liste les migrations |
-| server | `npm test` | 239 tests (node:test) |
+| server | `npm test` | 249 tests (node:test) |
 | server | `npm run create-admin -- --email ... --name ...` | Crée le super administrateur de la plateforme |
 | server | `npm run seed-demo` | Entreprise de démonstration fictive (jamais en production) |
 | server | `npm run backup` / `restore -- <fichier> --yes` | Sauvegarde / restauration de la base |

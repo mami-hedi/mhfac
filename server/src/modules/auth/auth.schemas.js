@@ -11,7 +11,7 @@ export const registerSchema = z.object({
   password: passwordSchema,
   planCode: z.string().trim().regex(/^[a-z0-9_]{2,50}$/).optional(), // offre choisie à l'inscription (essai gratuit sur cette offre)
 });
-export const loginSchema = z.object({ email, password: z.string().min(1).max(128), companyId: z.string().uuid().optional() });
+export const loginSchema = z.object({ email, password: z.string().min(1).max(128), companyId: z.string().uuid().optional(), totpCode: z.string().trim().min(6).max(20).optional() });
 export const emailOnlySchema = z.object({ email });
 export const resetSchema = z.object({ token: z.string().min(20).max(200), password: passwordSchema });
 export const tokenSchema = z.object({ token: z.string().min(20).max(200) });
@@ -23,3 +23,6 @@ export const acceptInvitationSchema = z.object({
 export const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(128), newPassword: passwordSchema });
 export const switchCompanySchema = z.object({ companyId: z.string().uuid() });
 export const profileSchema = z.object({ fullName: z.string().trim().min(2).max(190), locale: z.literal('fr') }).partial().refine((v) => Object.values(v).some((x) => x !== undefined), 'Aucun champ à modifier');
+
+export const totpCodeSchema = z.object({ code: z.string().trim().min(6).max(20) });
+export const disable2faSchema = z.object({ password: z.string().min(1).max(128), code: z.string().trim().min(6).max(20) });

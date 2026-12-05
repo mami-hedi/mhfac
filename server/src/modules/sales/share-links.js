@@ -61,7 +61,7 @@ const gone = () => new HttpError(404, 'LINK_INVALID', 'Ce lien est invalide, exp
 publicShareRouter.get('/documents/:token', limiter, asyncHandler(async (req, res) => {
   const token = String(req.params.token);
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw gone();
-  const [[link]] = await pool.query('SELECT id, company_id, doc_type, doc_public_id FROM document_share_links WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > UTC_TIMESTAMP()', [hash(token)]);
+  const [[link]] = await pool.query('SELECT l.id, l.company_id, l.doc_type, l.doc_public_id FROM document_share_links l JOIN companies c ON c.id = l.company_id WHERE l.token_hash = ? AND l.revoked_at IS NULL AND l.expires_at > UTC_TIMESTAMP() AND c.status = \'active\'', [hash(token)]);
   const cfg = link && registry.get(link.doc_type);
   if (!cfg) throw gone();
   let doc;

@@ -1,4 +1,4 @@
-# Blueprint Render (API seule). Les valeurs "sync: false" sont saisies dans le tableau de bord, jamais dans Git.
+# Blueprint Render (API seule), base TiDB Cloud (MySQL). Les valeurs "sync: false" sont saisies dans le tableau de bord, jamais dans Git.
 services:
   - type: web
     name: mhfac-api
@@ -15,11 +15,10 @@ services:
       - { key: DB_SSL, value: "true" }
       - { key: CLIENT_URL, sync: false }
       - { key: DB_HOST, sync: false }
-      - { key: DB_PORT, sync: false }
+      - { key: DB_PORT, value: "4000" }   # TiDB Cloud
       - { key: DB_USER, sync: false }
       - { key: DB_PASSWORD, sync: false }
-      - { key: DB_NAME, value: defaultdb }
-      - { key: DB_SSL_CA, sync: false }
+      - { key: DB_NAME, value: mhfac }   # créée par la migration si le droit existe ; sinon mettre le nom d'une base existante (ex. test)
       - { key: JWT_ACCESS_SECRET, generateValue: true }
       - { key: JWT_REFRESH_SECRET, generateValue: true }
       - { key: MAIL_PROVIDER, value: console }

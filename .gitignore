@@ -23,9 +23,7 @@ server/uploads/
 *.sql.gz
 *.bak
 
-# Schémas officiels TEJ (à déposer localement, voir server/schemas/tej/LISEZMOI.txt)
-server/schemas/tej/*.xsd
-!server/tests/fixtures/**/*.xsd
+# Schémas officiels TEJ : versionnés (publics, nécessaires aux tests), voir server/schemas/tej/LISEZMOI.txt
 
 # Système / éditeurs
 .DS_Store
