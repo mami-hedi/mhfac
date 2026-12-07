@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, BarChart3, ShoppingCart, ShoppingBag, CreditCard, Landmark, Percent, Users, Truck,
-  Tag, Boxes, FolderOpen, FileCheck2, Settings, ShieldCheck, Sparkles, ScrollText, TrendingUp,
+  Tag, Boxes, FolderOpen, FileCheck2, Settings, ShieldCheck, Sparkles, ScrollText, TrendingUp, LifeBuoy,
 } from 'lucide-react';
 
 // Source unique du menu ET des routes. `perm` : permission requise pour voir l'entrée ; `phase` : phase prévue.
@@ -10,6 +10,7 @@ export const NAV = [
     { label: 'Tableau de bord', path: '/', icon: LayoutDashboard, built: true },
     { label: 'Rapports et statistiques', path: '/reports', icon: BarChart3, perm: 'report.read', built: true },
     { label: 'Marges et rentabilité', path: '/margins', icon: TrendingUp, perm: 'margin.read', built: true },
+    { label: 'Aide et guides', path: '/help', icon: LifeBuoy, built: true },
   ] },
   { label: 'Commerce', items: [
     { label: 'Ventes', icon: ShoppingCart, children: [

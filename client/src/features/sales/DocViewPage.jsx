@@ -214,6 +214,7 @@ export default function DocViewPage({ kind }) {
             <div><dt className="text-slate-500">Devise</dt><dd>{cur}{cur !== 'TND' ? ` (1 ${cur} = ${Number(doc.exchangeRate)} TND)` : ''}</dd></div>
             <div><dt className="text-slate-500">Client</dt><dd>{doc.client.name}</dd></div>
             <div><dt className="text-slate-500">Matricule fiscal</dt><dd>{doc.client.taxId ?? '—'}</dd></div>
+            {doc.deliveryAddress && typeof doc.deliveryAddress === 'object' && <div className="sm:col-span-2"><dt className="text-slate-500">Adresse de livraison</dt><dd><strong>{doc.deliveryAddress.label}</strong> — {[doc.deliveryAddress.recipientName, doc.deliveryAddress.phone].filter(Boolean).join(' · ')}{(doc.deliveryAddress.recipientName || doc.deliveryAddress.phone) ? ' — ' : ''}{doc.deliveryAddress.address}{doc.deliveryAddress.governorate ? `, ${doc.deliveryAddress.governorate}` : ''}{doc.deliveryAddress.instructions && <span className="block text-xs italic text-slate-500">{doc.deliveryAddress.instructions}</span>}</dd></div>}
             <div><dt className="text-slate-500">Paiement</dt><dd>{doc.paymentTermsDays ? `${doc.paymentTermsDays} jours` : 'Comptant'}</dd></div>
           </dl>
           <div className="mt-4 overflow-x-auto">

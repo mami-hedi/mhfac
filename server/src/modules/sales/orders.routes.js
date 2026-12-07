@@ -14,6 +14,7 @@ import { nextDocNumber } from '../../core/numbering.js';
 import { fromScaled, toScaled, addMoney, subMoney, cmpMoney } from '../../core/calc.js';
 import { listQuerySchema, escapeLike, orderBy } from '../../core/list.js';
 import { applyAdvanced, rangeShape, pageOf, isExport, exportCsv, csvDate, csvMoney, parseSnap } from '../../core/list-filters.js';
+import { copyDelivery } from '../clients/address-helpers.js';
 import { bodyBase, clientSnapshot, commonDto, findDoc, headerValues, history, idParam, lineDto, loadLines, prepare, todayTunis, writeLines } from './common.js';
 import { insertInvoiceDraft } from './invoices.service.js';
 import { renderDocumentPdf } from './pdf.js';
@@ -165,6 +166,7 @@ router.post('/from-quote/:id', requirePermission('sales_order.write'), validate(
     await conn.query(`INSERT INTO sales_order_lines (sales_order_id, position, product_id, description, quantity, unit, unit_price, discount_pct, tax_rate, tax_name, gross_amount, discount_amount, net_amount, fodec)
       SELECT ?, position, product_id, description, quantity, unit, unit_price, discount_pct, tax_rate, tax_name, gross_amount, discount_amount, net_amount, fodec FROM quote_lines WHERE quote_id = ?`, [r.insertId, quote.id]);
     await conn.query('INSERT INTO sales_order_tax_lines (sales_order_id, tax_rate, base, amount) SELECT ?, tax_rate, base, amount FROM quote_tax_lines WHERE quote_id = ?', [r.insertId, quote.id]);
+    await copyDelivery(conn, 'sales_orders', r.insertId, quote);
     await conn.query("UPDATE quotes SET status = 'converted', converted_order_id = ? WHERE id = ?", [r.insertId, quote.id]);
     await audit(conn, { companyId: req.auth.companyId, userId: req.auth.userId, action: 'sales_order.create', entityType: 'sales_orders', entityId: publicId, ip: req.ip, meta: { number, fromQuote: quote.number, totalTtc: quote.total_ttc } });
     await audit(conn, { companyId: req.auth.companyId, userId: req.auth.userId, action: 'quote.convert', entityType: 'quotes', entityId: quote.public_id, ip: req.ip, meta: { order: number } });

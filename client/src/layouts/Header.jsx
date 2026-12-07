@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Bell, Building2, Check, ChevronDown, LogOut, Menu, Plus, Search, Settings, User } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import NotificationBell from '../features/notifications/NotificationBell.jsx';
@@ -34,7 +34,7 @@ const Item = ({ icon: Icon, children, disabled, ...props }) => (
 
 // Recherche globale : pages accessibles + données (clients, fournisseurs, articles, factures) selon les droits de l'utilisateur.
 // Raccourci : « / » ou Ctrl+K. Le serveur filtre par entreprise et par permission.
-function GlobalSearch() {
+function GlobalSearch({ visible = false }) {
   const { can } = useAuth();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
@@ -63,7 +63,7 @@ function GlobalSearch() {
   ];
   const go = (path) => { setQ(''); navigate(path); };
   return (
-    <div ref={ref} className="relative hidden max-w-md flex-1 md:block">
+    <div ref={ref} className={cn('relative max-w-md flex-1', visible ? 'block w-full max-w-none' : 'hidden md:block')}>
       <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
       <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} type="search" placeholder="Rechercher client, article, facture…  ( / )" aria-label="Recherche globale"
         onKeyDown={(e) => { if (e.key === 'Enter' && hits[0]) go(hits[0].path); if (e.key === 'Escape') setQ(''); }}
@@ -110,7 +110,8 @@ function PlanBadge() {
 
 export default function Header({ onMenu }) {
   const { user, company, role, memberships, can, logout, switchCompany } = useAuth();
-  const navigate = useNavigate();
+  const navigate = useNavigate(); const location = useLocation(); const [searchOpen, setSearchOpen] = useState(false);
+  useEffect(() => { setSearchOpen(false); }, [location.pathname, location.search]);
   const quick = QUICK_CREATE.filter((q) => can(q.perm));
   const initials = user.fullName.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 
@@ -119,6 +120,7 @@ export default function Header({ onMenu }) {
       <button onClick={onMenu} className="rounded-md p-2 text-slate-600 hover:bg-slate-100 lg:hidden" aria-label="Ouvrir le menu"><Menu size={20} /></button>
       <GlobalSearch />
       <div className="ml-auto flex items-center gap-1">
+        <button type="button" onClick={() => setSearchOpen((v) => !v)} className="rounded-md p-2 text-slate-600 hover:bg-slate-100 md:hidden" aria-label="Rechercher" aria-expanded={searchOpen}><Search size={20} /></button>
         {quick.length > 0 && (
           <Dropdown label="Création rapide" width="w-52" trigger={<><Plus size={16} /><span className="hidden text-sm font-medium sm:inline">Nouveau</span></>}>
             {quick.map((q) => <Item key={q.path} onClick={() => navigate(q.path)}>{q.label}</Item>)}
@@ -148,6 +150,7 @@ export default function Header({ onMenu }) {
           <Item icon={LogOut} onClick={() => logout().then(() => navigate('/login'))}>Se déconnecter</Item>
         </Dropdown>
       </div>
+      {searchOpen && <div className="absolute inset-x-0 top-16 border-b border-slate-200 bg-white p-3 shadow-sm md:hidden"><GlobalSearch visible /></div>}
     </header>
   );
 }

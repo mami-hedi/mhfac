@@ -1,3 +1,4 @@
+import { DeliveryAddressSelect } from '../masterdata/ClientAddresses.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useFieldArray, useForm } from 'react-hook-form';
@@ -19,11 +20,11 @@ export default function DocEditorPage({ kind }) {
   const [clientName, setClientName] = useState('');
   const [error, setError] = useState('');
   const [preview, setPreview] = useState({ calc: null, error: '' });
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState(false); const [savedDelivery, setSavedDelivery] = useState(null);
   const { can } = useAuth(); const [quick, setQuick] = useState(null);
   const [linked, setLinked] = useState(false); const [whs, setWhs] = useState([]); const [check, setCheck] = useState(null);
   const { register, control, handleSubmit, reset, setValue, watch, formState: { errors } } = useForm({
-    defaultValues: { clientId: '', issueDate: todayIso(), secondDate: '', currency: company.currency, exchangeRate: '', globalDiscountPct: '0', applyStampDuty: false, withholdingPct: '0', paymentTermsDays: '', notes: '', terms: '', stockExit: false, warehouseId: '', lines: [{ ...emptyLine }] },
+    defaultValues: { clientId: '', deliveryAddressId: '', issueDate: todayIso(), secondDate: '', currency: company.currency, exchangeRate: '', globalDiscountPct: '0', applyStampDuty: false, withholdingPct: '0', paymentTermsDays: '', notes: '', terms: '', stockExit: false, warehouseId: '', lines: [{ ...emptyLine }] },
   });
   const { fields, append, remove } = useFieldArray({ control, name: 'lines' });
 
@@ -37,10 +38,10 @@ export default function DocEditorPage({ kind }) {
         if (isEdit) {
           const d = (await api.get(`${cfg.api}/${id}`)).data.data;
           if (d.status !== 'draft' && !(kind === 'quote' && d.status === 'sent')) { navigate(`${cfg.base}/${id}`, { replace: true }); return; }
-          setClientName(d.client.name);
+          setClientName(d.client.name); setSavedDelivery(d.deliveryAddress ?? null);
           const rateToId = (r) => taxRates.find((x) => Number(x.rate) === Number(r) && x.isActive)?.id ?? '';
           setLinked(!!(d.order || d.deliveryNote));
-          reset({ clientId: d.clientId, issueDate: d.issueDate, secondDate: kind === 'quote' ? d.validUntil : kind === 'sales_order' ? (d.expectedDate ?? '') : d.dueDate, currency: d.currency, exchangeRate: d.currency === company.currency ? '' : d.exchangeRate, globalDiscountPct: d.globalDiscountPct, applyStampDuty: Number(d.stampDuty) > 0, withholdingPct: d.withholdingRate, paymentTermsDays: String(d.paymentTermsDays), notes: d.notes ?? '', terms: d.terms ?? '', stockExit: !!d.stockExit, warehouseId: d.warehouse?.id ?? '',
+          reset({ clientId: d.clientId, deliveryAddressId: d.deliveryAddressId ?? '', issueDate: d.issueDate, secondDate: kind === 'quote' ? d.validUntil : kind === 'sales_order' ? (d.expectedDate ?? '') : d.dueDate, currency: d.currency, exchangeRate: d.currency === company.currency ? '' : d.exchangeRate, globalDiscountPct: d.globalDiscountPct, applyStampDuty: Number(d.stampDuty) > 0, withholdingPct: d.withholdingRate, paymentTermsDays: String(d.paymentTermsDays), notes: d.notes ?? '', terms: d.terms ?? '', stockExit: !!d.stockExit, warehouseId: d.warehouse?.id ?? '',
             lines: d.lines.map((l) => ({ productId: l.productId, fodec: !!l.fodec, description: l.description, quantity: l.quantity.replace(/\.?0+$/, ''), unit: l.unit, unitPrice: l.unitPrice, discountPct: l.discountPct, taxRateId: rateToId(l.taxRate) })) });
         } else if (settings) {
           setValue('applyStampDuty', settings.sales.stampDutyEnabled); setValue('withholdingPct', settings.sales.defaultWithholdingPct);
@@ -55,7 +56,7 @@ export default function DocEditorPage({ kind }) {
 
   const toBody = (v) => {
     const body = {
-      clientId: v.clientId, issueDate: v.issueDate, currency: v.currency || undefined, exchangeRate: v.currency !== company.currency ? v.exchangeRate || undefined : undefined,
+      clientId: v.clientId, deliveryAddressId: v.deliveryAddressId || null, issueDate: v.issueDate, currency: v.currency || undefined, exchangeRate: v.currency !== company.currency ? v.exchangeRate || undefined : undefined,
       globalDiscountPct: v.globalDiscountPct || '0', applyStampDuty: v.applyStampDuty, withholdingPct: v.withholdingPct || '0', notes: v.notes || null, terms: v.terms || null,
       lines: v.lines.map((l) => ({ productId: l.productId || null, fodec: fodecOn ? !!l.fodec : undefined, description: l.description || undefined, quantity: l.quantity, unit: l.unit || undefined, unitPrice: l.unitPrice, discountPct: l.discountPct || '0', taxRateId: l.taxRateId || undefined })),
     };
@@ -100,7 +101,7 @@ export default function DocEditorPage({ kind }) {
     } catch (e) { setError(errorMessage(e)); setSaving(false); }
   });
 
-  const pickClient = (c) => { setValue('clientId', c.id, { shouldDirty: true }); setClientName(c.name); if (c.currency) setValue('currency', c.currency); setValue('paymentTermsDays', String(c.paymentTermsDays ?? 0)); if (kind === 'invoice') setValue('secondDate', addDays(values.issueDate, c.paymentTermsDays ?? 0)); };
+  const pickClient = (c) => { setValue('clientId', c.id, { shouldDirty: true }); setValue('deliveryAddressId', ''); setClientName(c.name); if (c.currency) setValue('currency', c.currency); setValue('paymentTermsDays', String(c.paymentTermsDays ?? 0)); if (kind === 'invoice') setValue('secondDate', addDays(values.issueDate, c.paymentTermsDays ?? 0)); };
   const pickProduct = (i, p) => {
     setValue(`lines.${i}.productId`, p.id); setValue(`lines.${i}.description`, p.name); setValue(`lines.${i}.unit`, p.unit); setValue(`lines.${i}.unitPrice`, p.salePrice); setValue(`lines.${i}.fodec`, !!p.fodecSubject);
     if (p.taxRate && ref.taxRates.find((t) => t.id === p.taxRate.id)?.isActive) setValue(`lines.${i}.taxRateId`, p.taxRate.id);
@@ -129,6 +130,7 @@ export default function DocEditorPage({ kind }) {
               {can('client.write') && <button type="button" className="mt-1 text-xs font-medium text-brand-700 hover:underline" onClick={() => setQuick({ type: 'client' })}>+ Nouveau client</button>}
               <input type="hidden" {...register('clientId')} />
             </div>
+            {kind !== 'credit_note' && values.clientId && <div className="sm:col-span-2"><DeliveryAddressSelect key={values.clientId} clientId={values.clientId} value={values.deliveryAddressId} current={savedDelivery} preselectDefault={!isEdit} onChange={(v) => setValue('deliveryAddressId', v ?? '', { shouldDirty: true })} /></div>}
             <Input label="Date" type="date" {...register('issueDate')} />
             <Input label={{ quote: 'Valable jusqu\'au', sales_order: 'Livraison souhaitée' }[kind] ?? 'Échéance'} type="date" {...register('secondDate')} />
             <Input label="Devise" maxLength={3} {...register('currency')} />

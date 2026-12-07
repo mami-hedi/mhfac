@@ -20,6 +20,7 @@ const AcceptInvitationPage = lazy(() => import('./pages/auth/AcceptInvitationPag
 const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'));
 const UsersPage = lazy(() => import('./pages/UsersPage.jsx'));
 const MarginsPage = lazy(() => import('./features/margins/MarginsPage.jsx'));
+const HelpPage = lazy(() => import('./features/help/HelpPage.jsx'));
 const SecurityPage = lazy(() => import('./features/security/SecurityPage.jsx'));
 const AuditPage = lazy(() => import('./features/audit/AuditPage.jsx'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage.jsx'));
@@ -92,6 +93,8 @@ export default function App() {
       <Route element={<RequireAuth landing={<LandingPage />} />}>
         <Route element={<AppLayout />}>
           <Route index element={<DashboardPage />} />
+          <Route path="/help" element={<HelpPage />} />
+          <Route path="/help/:slug" element={<HelpPage />} />
           <Route path="/security" element={<RequirePermission perm="user.write"><SecurityPage /></RequirePermission>} />
           <Route path="/audit" element={<RequirePermission perm="audit.read"><AuditPage /></RequirePermission>} />
           <Route path="/users" element={<RequirePermission perm="user.read"><UsersPage /></RequirePermission>} />

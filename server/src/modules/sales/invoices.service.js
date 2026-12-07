@@ -1,6 +1,7 @@
 import { newPublicId } from '../../core/ids.js';
 import { HttpError } from '../../utils/httpError.js';
 import { audit } from '../../core/audit.js';
+import { copyDelivery } from '../clients/address-helpers.js';
 import { addDays, headerValues, prepare, todayTunis, writeLines } from './common.js';
 
 // Création d'une facture BROUILLON à partir d'un corps validé comme une facture saisie à la main (prepare = même moteur de calcul).
@@ -30,6 +31,7 @@ export async function createInvoiceDraft(conn, auth, { quote }, ip) {
     [publicId, auth.companyId, quote.client_id, typeof quote.client_snapshot === 'string' ? quote.client_snapshot : JSON.stringify(quote.client_snapshot), today, due, quote.currency, quote.exchange_rate, quote.rate_date,
       quote.global_discount_pct, quote.subtotal, quote.line_discount_total, quote.global_discount_amount, quote.total_ht, quote.total_tax, quote.total_ttc, quote.stamp_duty, quote.withholding_rate, quote.withholding_amount, quote.net_payable,
       quote.payment_terms_days, quote.notes, quote.terms, quote.id, auth.userId, quote.fodec_rate, quote.fodec_amount]);
+  await copyDelivery(conn, 'invoices', r.insertId, quote);
   await conn.query(
     `INSERT INTO invoice_lines (invoice_id, position, product_id, description, quantity, unit, unit_price, discount_pct, tax_rate, tax_name, gross_amount, discount_amount, net_amount, fodec)
      SELECT ?, position, product_id, description, quantity, unit, unit_price, discount_pct, tax_rate, tax_name, gross_amount, discount_amount, net_amount, fodec FROM quote_lines WHERE quote_id = ?`, [r.insertId, quote.id]);

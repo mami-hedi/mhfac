@@ -14,6 +14,7 @@ import { audit } from '../../core/audit.js';
 import { toScaled, fromScaled } from '../../core/calc.js';
 import { sendCsv, csvMoney, csvDate, isExport } from '../../core/list-filters.js';
 import { todayTunis } from '../sales/common.js';
+import { renderStatementPdf, renderStatementXlsx } from './statement-render.js';
 
 const SIDES = {
   supplier: { inv: 'purchase_invoices', party: 'suppliers', fk: 'supplier_id', open: 'recorded', pay: 'supplier_payments', alloc: 'supplier_payment_allocations', perm: 'purchase.read',
@@ -32,7 +33,7 @@ const LIST_Q = z.object({
   sort: z.enum(['name', 'total', 'overdue', 'net', 'oldest']).default('total'), order: z.enum(['asc', 'desc']).default('desc'),
   page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(PAGE_SIZE),
 });
-const STMT_Q = z.object({ currency: z.string().trim().length(3).toUpperCase().optional(), from: day.optional(), to: day.optional() });
+const STMT_Q = z.object({ format: z.enum(['csv', 'xlsx', 'pdf']).default('csv'), currency: z.string().trim().length(3).toUpperCase().optional(), from: day.optional(), to: day.optional() });
 
 /** Toutes les lignes (tiers × devise) avec leurs soldes. */
 export async function computeBalances(side, companyId, today = todayTunis()) {
@@ -147,6 +148,14 @@ export function balancesRouter(side) {
     const [[co]] = await pool.query('SELECT currency FROM companies WHERE id = ?', [cid]);
     const q = req.query; if (q.from && q.to && q.from > q.to) throw new HttpError(422, 'INVALID_RANGE', 'La date de début dépasse la date de fin');
     const st = await statement(side, cid, party, { currency: q.currency ?? co?.currency ?? 'TND', from: q.from, to: q.to });
+    const slug = `${S.stmtFile}-${String(party.name).replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40)}-${todayTunis()}`;
+    if (req.path.endsWith('/export') && q.format !== 'csv') {
+      const args = { companyId: cid, side, party, st, from: q.from, to: q.to, today: todayTunis() };
+      const buf = q.format === 'pdf' ? await renderStatementPdf(args) : await renderStatementXlsx(args);
+      await audit(null, { companyId: cid, userId: req.auth.userId, action: `${side}_statement.export`, entityType: S.party, entityId: party.public_id, ip: req.ip, meta: { currency: st.currency, format: q.format, rows: st.lines.length } });
+      res.set({ 'Content-Type': q.format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="${slug}.${q.format}"`, 'Cache-Control': 'no-store', 'Access-Control-Expose-Headers': 'Content-Disposition' });
+      return res.send(buf);
+    }
     if (req.path.endsWith('/export')) {
       const head = ['Date', 'Type', 'Pièce', 'Réf. externe', 'Augmente la dette', 'Diminue la dette', 'Solde cumulé'];
       const TYPE = { invoice: 'Facture', credit_note: 'Avoir', payment: 'Règlement' };

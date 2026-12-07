@@ -116,7 +116,9 @@ export function BalanceDetailPage({ side }) {
           <div className="flex flex-wrap items-end gap-2">
             <label className="text-xs text-slate-600">Du<input type="date" value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} className="mt-1 block rounded-md border border-slate-300 px-3 py-2 text-sm" /></label>
             <label className="text-xs text-slate-600">Au<input type="date" value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} className="mt-1 block rounded-md border border-slate-300 px-3 py-2 text-sm" /></label>
-            <ExportButton path={`${S.api}/${id}/statement/export`} params={{ currency, from: range.from || undefined, to: range.to || undefined }} filename={`releve-${d.party.name.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 30)}.csv`} onError={setErr} />
+            <ExportButton label="PDF" path={`${S.api}/${id}/statement/export`} params={{ format: 'pdf', currency, from: range.from || undefined, to: range.to || undefined }} filename={`releve-${d.party.name.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 30)}.pdf`} onError={setErr} />
+            <ExportButton label="Excel" path={`${S.api}/${id}/statement/export`} params={{ format: 'xlsx', currency, from: range.from || undefined, to: range.to || undefined }} filename={`releve-${d.party.name.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 30)}.xlsx`} onError={setErr} />
+            <ExportButton label="CSV" path={`${S.api}/${id}/statement/export`} params={{ format: 'csv', currency, from: range.from || undefined, to: range.to || undefined }} filename={`releve-${d.party.name.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 30)}.csv`} onError={setErr} />
           </div>
         </div>
         {err && <div className="p-4"><Alert tone="error">{err}</Alert></div>}

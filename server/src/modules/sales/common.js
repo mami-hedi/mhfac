@@ -5,6 +5,7 @@ import { pool } from '../../config/db.js';
 import { HttpError } from '../../utils/httpError.js';
 import { computeDocument, toScaled } from '../../core/calc.js';
 import { getSettings } from '../companies/settings.js';
+import { resolveDelivery } from '../clients/address-helpers.js';
 
 export const idParam = z.object({ id: z.string().uuid() });
 
@@ -31,6 +32,8 @@ export const lineSchema = z.object({
 // Les totaux envoyés par le client ne sont PAS lus : zod retire toute clé inconnue.
 export const bodyBase = {
   clientId: z.string().uuid(),
+  // Adresse de livraison choisie parmi celles du client ; absente ou null = adresse principale de la fiche client.
+  deliveryAddressId: opt(z.string().uuid()).optional(),
   issueDate: isoDate,
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).optional(),
   exchangeRate: rate6.optional(),
@@ -70,6 +73,7 @@ export async function prepare(conn, auth, body, { allowStamp = true, party = 'cl
   if (!client) throw new HttpError(422, 'UNKNOWN_REFERENCE', buying ? 'Fournisseur introuvable' : 'Client introuvable');
   if (client.status !== 'active') throw new HttpError(422, buying ? 'SUPPLIER_ARCHIVED' : 'CLIENT_ARCHIVED', buying ? 'Ce fournisseur est archivé' : 'Ce client est archivé');
 
+  const delivery = buying ? null : await resolveDelivery(conn, auth.companyId, client.id, body.deliveryAddressId);
   const currency = body.currency ?? client.currency ?? company.currency;
   let exchangeRate = '1.000000'; let rateDate = null;
   if (currency !== company.currency) {
@@ -111,7 +115,7 @@ export async function prepare(conn, auth, body, { allowStamp = true, party = 'cl
   if (toScaled(calc.totalTtc, 3) > 999_999_999_999_999n) throw new HttpError(422, 'INVALID_AMOUNT', 'Montant trop élevé');
 
   return {
-    client, company, settings, calc, lines, currency, exchangeRate, rateDate, stampDuty, withholdingPct, fodecRate,
+    client, company, settings, calc, lines, delivery, currency, exchangeRate, rateDate, stampDuty, withholdingPct, fodecRate,
     paymentTermsDays: body.paymentTermsDays ?? client.payment_terms_days ?? settings.sales.defaultPaymentTermsDays,
     terms: body.terms === undefined ? (buying ? null : (settings.sales.defaultTerms || null)) : body.terms,
   };
@@ -122,7 +126,7 @@ export const headerValues = (p, body, party = 'client') => ({
   exchange_rate: p.exchangeRate, rate_date: p.rateDate, global_discount_pct: body.globalDiscountPct,
   subtotal: p.calc.subtotal, line_discount_total: p.calc.lineDiscountTotal, global_discount_amount: p.calc.globalDiscountAmount,
   total_ht: p.calc.totalHt, total_tax: p.calc.totalTax, total_ttc: p.calc.totalTtc, stamp_duty: p.calc.stampDuty,
-  ...(party === 'client' ? { fodec_rate: p.calc.fodecRate, fodec_amount: p.calc.fodecAmount } : {}),
+  ...(party === 'client' ? { fodec_rate: p.calc.fodecRate, fodec_amount: p.calc.fodecAmount, delivery_address_id: p.delivery?.id ?? null, delivery_snapshot: p.delivery ? JSON.stringify(p.delivery.snapshot) : null } : {}),
   withholding_rate: p.withholdingPct, withholding_amount: p.calc.withholdingAmount, net_payable: p.calc.netPayable,
   payment_terms_days: p.paymentTermsDays, notes: body.notes ?? null, terms: p.terms,
 });
@@ -168,7 +172,7 @@ export const lineDto = (l) => ({ id: l.id, position: l.position, productId: l.pr
 export const amountsDto = (r) => ({ subtotal: r.subtotal, lineDiscountTotal: r.line_discount_total, globalDiscountAmount: r.global_discount_amount, totalHt: r.total_ht, totalTax: r.total_tax, totalTtc: r.total_ttc, fodecRate: r.fodec_rate ?? '0.00', fodecAmount: r.fodec_amount ?? '0.000', stampDuty: r.stamp_duty, withholdingRate: r.withholding_rate, withholdingAmount: r.withholding_amount, netPayable: r.net_payable });
 
 export const commonDto = (r) => ({
-  clientId: r.client_pid, client: parse(r.client_snapshot), company: r.company_snapshot ? parse(r.company_snapshot) : null,
+  clientId: r.client_pid, client: parse(r.client_snapshot), deliveryAddressId: r.delivery_snapshot ? (parse(r.delivery_snapshot)?.id ?? null) : null, deliveryAddress: r.delivery_snapshot ? parse(r.delivery_snapshot) : null, company: r.company_snapshot ? parse(r.company_snapshot) : null,
   issueDate: r.issue_date_s, currency: r.currency, exchangeRate: r.exchange_rate, rateDate: r.rate_date ? String(r.rate_date).slice(0, 10) : null,
   globalDiscountPct: r.global_discount_pct, paymentTermsDays: r.payment_terms_days, notes: r.notes, terms: r.terms, ...amountsDto(r), createdAt: r.created_at, updatedAt: r.updated_at,
 });

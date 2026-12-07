@@ -1,3 +1,4 @@
+import { DeliveryAddressSelect, oneLine } from '../masterdata/ClientAddresses.jsx';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Ban, CheckCircle2, Download, History, Mail, Pencil, Receipt, Search, Trash2, Truck } from 'lucide-react';
@@ -15,14 +16,14 @@ const fieldCls = 'block w-full rounded-md border border-slate-300 px-3 py-2 text
 // Modification d'un bon en brouillon (bon issu d'une commande ou d'une facture) : date, adresse, véhicule, notes, entrepôt, option « afficher les prix ».
 // Les lignes ne changent pas ici : pour un bon issu d'une facture elles suivent la facture ; pour un bon issu d'une commande on renvoie les quantités actuelles.
 function EditModal({ doc, onClose, onDone }) {
-  const [f, setF] = useState({ date: doc.deliveryDate, address: doc.deliveryAddress ?? '', plate: doc.vehiclePlate ?? '', notes: doc.notes ?? '', showPrices: !!doc.showPrices, wh: doc.warehouse?.id ?? '' });
+  const [f, setF] = useState({ date: doc.deliveryDate, address: doc.deliveryAddress ?? '', addrId: doc.deliveryAddressId ?? '', plate: doc.vehiclePlate ?? '', notes: doc.notes ?? '', showPrices: !!doc.showPrices, wh: doc.warehouse?.id ?? '' });
   const [warehouses, setWarehouses] = useState([]); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   useEffect(() => { api.get('/stock/warehouses').then((r) => setWarehouses(r.data.data.filter((w) => w.status === 'active' || w.id === doc.warehouse?.id))).catch(() => {}); }, [doc.warehouse?.id]);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const submit = async () => {
     setBusy(true); setError('');
     try {
-      const body = { deliveryDate: f.date, deliveryAddress: f.address.trim() || null, vehiclePlate: f.plate.trim() || null, notes: f.notes.trim() || null, showPrices: f.showPrices, warehouseId: f.wh || undefined };
+      const body = { deliveryDate: f.date, deliveryAddress: f.address.trim() || null, deliveryAddressId: f.addrId || null, vehiclePlate: f.plate.trim() || null, notes: f.notes.trim() || null, showPrices: f.showPrices, warehouseId: f.wh || undefined };
       if (!doc.sourceInvoice) body.lines = doc.lines.map((l) => ({ orderLineId: l.orderLineId, quantity: String(Number(l.quantity)) }));
       await api.put(`/delivery-notes/${doc.id}`, body); onDone();
     } catch (e) { setError(errorMessage(e)); setBusy(false); }
@@ -34,6 +35,7 @@ function EditModal({ doc, onClose, onDone }) {
         <div className="grid gap-3 sm:grid-cols-2">
           <div><label htmlFor="ed-date" className="mb-1 block text-sm font-medium">Date de livraison</label><input id="ed-date" type="date" value={f.date} max={todayIso()} onChange={set('date')} className={fieldCls} /></div>
           <div><label htmlFor="ed-plate" className="mb-1 block text-sm font-medium">Matricule du véhicule</label><input id="ed-plate" value={f.plate} maxLength={20} placeholder="Ex. 123 TUN 4567" onChange={set('plate')} className={fieldCls} /></div>
+          <div className="sm:col-span-2"><DeliveryAddressSelect clientId={doc.clientId} value={f.addrId} current={doc.deliveryContact} onChange={(v, a, principal) => setF((x) => ({ ...x, addrId: v ?? '', address: a ? oneLine(a) : (principal?.address ?? '') }))} /></div>
           <div className="sm:col-span-2"><label htmlFor="ed-addr" className="mb-1 block text-sm font-medium">Adresse de livraison</label><input id="ed-addr" value={f.address} maxLength={500} onChange={set('address')} className={fieldCls} /></div>
           {doc.stockImpact && <div className="sm:col-span-2"><label htmlFor="ed-wh" className="mb-1 block text-sm font-medium">Sortie de stock depuis</label><select id="ed-wh" value={f.wh} onChange={set('wh')} className={fieldCls}>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></div>}
         </div>
@@ -119,7 +121,7 @@ export function DeliveryViewPage() {
           <div><dt className="text-slate-500">Date de livraison</dt><dd>{fmtDate(doc.deliveryDate)}</dd></div>
           {doc.order ? <div><dt className="text-slate-500">Commande</dt><dd><Link className="text-brand-700 hover:underline" to={`/sales/orders/${doc.order.id}`}>{doc.order.number}</Link></dd></div> : <div><dt className="text-slate-500">Facture source</dt><dd>{doc.sourceInvoice ? <Link className="text-brand-700 hover:underline" to={`/sales/invoices/${doc.sourceInvoice.id}`}>{doc.sourceInvoice.number}</Link> : '—'}</dd></div>}
           <div><dt className="text-slate-500">Sortie de stock</dt><dd>{doc.warehouse?.name ?? '—'}</dd></div>
-          <div><dt className="text-slate-500">Adresse</dt><dd>{doc.deliveryAddress ?? '—'}</dd></div>
+          <div><dt className="text-slate-500">Adresse</dt><dd>{doc.deliveryContact?.label ? <strong>{doc.deliveryContact.label} — </strong> : null}{doc.deliveryAddress ?? '—'}{doc.deliveryContact && (doc.deliveryContact.recipientName || doc.deliveryContact.phone) && <span className="block text-xs text-slate-500">{[doc.deliveryContact.recipientName, doc.deliveryContact.phone].filter(Boolean).join(' · ')}</span>}{doc.deliveryContact?.instructions && <span className="block text-xs italic text-slate-500">{doc.deliveryContact.instructions}</span>}</dd></div>
           <div><dt className="text-slate-500">Véhicule</dt><dd>{doc.vehiclePlate ?? '—'}</dd></div>
           <div><dt className="text-slate-500">Prix sur le bon</dt><dd>{doc.showPrices ? 'Affichés' : 'Non affichés'}</dd></div>
         </dl>

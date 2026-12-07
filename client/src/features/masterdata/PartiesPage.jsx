@@ -3,10 +3,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Archive, ArchiveRestore, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
+import { Archive, ArchiveRestore, MapPin, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { api, errorMessage } from '../../services/api.js';
 import { Alert, Badge, Button, Card, EmptyState, Input, Modal, PageHeader, Select, Spinner } from '../../components/ui/index.jsx';
+import { ClientAddressesModal } from './ClientAddresses.jsx';
 import { ExportButton, ImportModal, Pagination, useDebounced } from './shared.jsx';
 
 const blank = (v) => (v === '' ? null : v);
@@ -80,6 +81,7 @@ export default function PartiesPage({ cfg }) {
   const [form, setForm] = useState(() => (params.get('new') && can(`${cfg.perm}.write`) ? {} : null));
   useEffect(() => { if (params.get('new')) { params.delete('new'); setParams(params, { replace: true }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [importing, setImporting] = useState(false);
+  const [addr, setAddr] = useState(null);
   const [confirmDel, setConfirmDel] = useState(null);
 
   const load = useCallback(async () => {
@@ -142,6 +144,7 @@ export default function PartiesPage({ cfg }) {
                     <td className="px-4 py-3"><Badge tone={p.status === 'active' ? 'green' : 'neutral'}>{p.status === 'active' ? 'Actif' : 'Archivé'}</Badge></td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1">
+                        {cfg.api === '/clients' && <Button variant="ghost" aria-label={`Adresses de livraison de ${p.name}`} title="Adresses de livraison" onClick={() => setAddr(p)}><MapPin size={15} /></Button>}
                         {can(`${cfg.perm}.write`) && <>
                           <Button variant="ghost" aria-label={`Modifier ${p.name}`} onClick={() => setForm({ party: p })}><Pencil size={15} /></Button>
                           <Button variant="ghost" aria-label={`${p.status === 'active' ? 'Archiver' : 'Restaurer'} ${p.name}`} onClick={() => archive(p)}>{p.status === 'active' ? <Archive size={15} /> : <ArchiveRestore size={15} />}</Button>
@@ -159,6 +162,7 @@ export default function PartiesPage({ cfg }) {
       </Card>
 
       {form && <PartyForm cfg={cfg} party={form.party} onClose={() => setForm(null)} onSaved={(p, created) => { setForm(null); flash(created ? `${p.code} créé` : `${p.name} mis à jour`); load(); }} />}
+      {addr && <ClientAddressesModal client={addr} canWrite={can('client.write')} onClose={() => setAddr(null)} />}
       {importing && <ImportModal path={cfg.api} title={`Importer des ${cfg.plural}`} columnsHint="Colonnes reconnues : Nom (obligatoire), Type, Matricule fiscal, Registre de commerce, Adresse, Gouvernorat, Code postal, Téléphone, E-mail, Pays, Devise, Délai de paiement, Notes."
         onClose={() => setImporting(false)} onDone={(r) => { setImporting(false); flash(`${r.created} ${cfg.plural} importé(s)`); load(); }} />}
       {confirmDel && (

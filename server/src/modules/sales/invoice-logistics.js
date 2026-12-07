@@ -3,6 +3,7 @@
 //   (1) la facture sort le stock à l'émission (option « stockExit ») ;
 //   (2) sinon, le bon de livraison généré depuis la facture sort le stock à sa validation.
 // Si la facture a déjà sorti le stock, le BL généré est un simple document (stock_impact = 0).
+import { addressText } from '../clients/address-helpers.js';
 import { z } from 'zod';
 import { HttpError } from '../../utils/httpError.js';
 import { audit } from '../../core/audit.js';
@@ -91,11 +92,12 @@ export async function createDeliveryNoteFromInvoice(conn, auth, publicId, body, 
   const whId = body.warehouseId ? (await findWarehouse(conn, auth.companyId, body.warehouseId)).id : (inv.stock_warehouse_id ?? await ensureDefaultWarehouse(conn, auth.companyId, auth.userId));
   const date = body.deliveryDate ?? todayTunis();
   if (date > todayTunis()) throw new HttpError(422, 'FUTURE_DATE', 'La date de livraison est dans le futur');
+  const dsnap = inv.delivery_snapshot ? (typeof inv.delivery_snapshot === 'string' ? JSON.parse(inv.delivery_snapshot) : inv.delivery_snapshot) : null;
   const noteId = newPublicId();
   const [r] = await conn.query(
-    `INSERT INTO delivery_notes (public_id, company_id, status, order_id, source_invoice_id, stock_impact, warehouse_id, client_id, client_snapshot, delivery_date, delivery_address, notes, created_by)
-     VALUES (?,?,?,NULL,?,?,?,?,?,?,?,?,?)`,
-    [noteId, auth.companyId, 'draft', inv.id, inv.stock_exit ? 0 : 1, whId, inv.client_id, JSON.stringify(snap), date, snap.address ?? null, `Généré depuis la facture ${inv.number}`, auth.userId]);
+    `INSERT INTO delivery_notes (public_id, company_id, status, order_id, source_invoice_id, stock_impact, warehouse_id, client_id, client_snapshot, delivery_date, delivery_address, delivery_address_id, delivery_snapshot, notes, created_by)
+     VALUES (?,?,?,NULL,?,?,?,?,?,?,?,?,?,?,?)`,
+    [noteId, auth.companyId, 'draft', inv.id, inv.stock_exit ? 0 : 1, whId, inv.client_id, JSON.stringify(snap), date, dsnap ? addressText(dsnap) : (snap.address ?? null), inv.delivery_address_id ?? null, dsnap ? JSON.stringify(dsnap) : null, `Généré depuis la facture ${inv.number}`, auth.userId]);
   let pos = 0;
   for (const l of lines) {
     pos += 1;

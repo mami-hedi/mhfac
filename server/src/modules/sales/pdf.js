@@ -13,6 +13,16 @@ import { amountInWords } from '../../core/words.js';
 import { drawHeader, drawFooter } from './pdf-frame.js';
 
 const FONT_DIR = fileURLToPath(new URL('../../../assets/fonts/', import.meta.url));
+// Bloc « adresse de livraison » : adresse choisie (copie figée du document) avec destinataire, téléphone et consignes.
+// Bon de livraison sans adresse choisie : ancien champ texte. Autres documents : rien si l'adresse principale du client est utilisée.
+function deliveryLines(doc, kind, T) {
+  const d = doc.deliveryAddress && typeof doc.deliveryAddress === 'object' ? doc.deliveryAddress : doc.deliveryContact;
+  if (d) {
+    return [`${T.deliveryAddress} : ${d.label}`, [d.recipientName, d.phone].filter(Boolean).join(' · '), [d.address, [d.postalCode, d.governorate].filter(Boolean).join(' ')].filter(Boolean).join(', '), d.instructions].filter(Boolean);
+  }
+  return kind === 'delivery_note' && typeof doc.deliveryAddress === 'string' && doc.deliveryAddress ? [`${T.deliveryAddress} : ${doc.deliveryAddress}`] : [];
+}
+
 export const TEMPLATES = ['classic', 'modern', 'minimal'];
 export const LANGS = ['fr']; // documents uniquement en français
 
@@ -130,7 +140,7 @@ export async function renderDocumentPdf({ kind, doc, companyId, lang, accent: ac
 
   // ---- Client (à gauche) et références du document (à droite)
   const cl = doc.client ?? {};
-  const clientLines = [cl.address, [cl.postalCode, cl.governorate].filter(Boolean).join(' '), cl.taxId && `${T.mf} : ${cl.taxId}`, kind === 'delivery_note' && doc.deliveryAddress && `${T.deliveryAddress} : ${doc.deliveryAddress}`].filter(Boolean).join('\n');
+  const clientLines = [cl.address, [cl.postalCode, cl.governorate].filter(Boolean).join(' '), cl.taxId && `${T.mf} : ${cl.taxId}`, ...deliveryLines(doc, kind, T)].filter(Boolean).join('\n');
   const pairs = [[T.date, dateFr(doc.issueDate ?? doc.deliveryDate)]];
   if (kind === 'quote' && doc.validUntil) pairs.push([T.validUntil, dateFr(doc.validUntil)]);
   if ((kind === 'sales_order' || kind === 'purchase_order') && doc.expectedDate) pairs.push([T.deliveryDate, dateFr(doc.expectedDate)]);

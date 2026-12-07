@@ -25,11 +25,11 @@ export async function downloadCsv(path, params, filename) {
   URL.revokeObjectURL(url);
 }
 
-export function ExportButton({ path, params, filename, onError }) {
+export function ExportButton({ path, params, filename, onError, label = 'Exporter' }) {
   const [busy, setBusy] = useState(false);
   return (
     <Button variant="secondary" loading={busy} onClick={async () => { setBusy(true); try { await downloadCsv(path, params, filename); } catch (e) { onError?.(errorMessage(e)); } finally { setBusy(false); } }}>
-      <Download size={16} aria-hidden /> Exporter
+      <Download size={16} aria-hidden /> {label}
     </Button>
   );
 }
