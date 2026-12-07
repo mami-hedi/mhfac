@@ -93,7 +93,7 @@ async function notifyOwners(companyId, subject, text) {
 // Alerte au propriétaire de la plateforme (best-effort : un e-mail en échec ne bloque jamais la déclaration du client).
 export async function notifyPlatformOwner(subject, text) {
   try {
-    const to = env.PLATFORM_ALERT_EMAIL || (await loadPaymentInfo()).contact_email;
+    const to = env.PLATFORM_ALERT_EMAIL || env.ALERT_EMAIL || (await loadPaymentInfo()).contact_email;
     if (to) await sendMail({ to, subject, text });
   } catch (e) { console.error('[subscription] alerte propriétaire non envoyée :', e.message); }
 }

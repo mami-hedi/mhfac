@@ -9,6 +9,7 @@ import { DUMMY_HASH, hashPassword, passwordSchema, verifyPassword } from '../../
 import { randomToken, sha256, signAccessToken } from '../../core/tokens.js';
 import { HttpError } from '../../utils/httpError.js';
 import { checkSecondFactor } from './twofactor.service.js';
+import { notifyPlatformOwner } from '../subscription/payments.service.js';
 
 import { ensureSubscription } from '../../core/plan.js';
 const DAY = 86_400_000;
@@ -113,6 +114,13 @@ export async function registerCompany(input, ctx) {
   try { await deliverVerifyEmail(out.user, out.verifyToken); } catch (e) {
     console.error(JSON.stringify({ level: 'error', msg: `e-mail de confirmation d'inscription non envoyé : ${e.message}` }));
   }
+  // Alerte au propriétaire de la plateforme : nouveau compte client (best-effort, n'échoue jamais l'inscription ; aucun mot de passe ni jeton dans le message)
+  await notifyPlatformOwner(`Nouveau compte MHFac : ${input.companyName}`, [
+    'Un nouveau client vient de créer un compte sur MHFac.', '',
+    `Société : ${input.companyName}`, `Matricule fiscal : ${input.taxId ?? 'non renseigné'}`,
+    `Responsable : ${input.fullName}`, `E-mail : ${input.email}`, `Offre : ${planCode}`,
+    `Date : ${new Date().toLocaleString('fr-FR', { timeZone: 'Africa/Tunis' })} (heure de Tunis)`,
+    `Adresse IP : ${ctx.ip ?? 'inconnue'}`, '', 'Message automatique de MHFac.'].join('\n'));
   return out.session;
 }
 
