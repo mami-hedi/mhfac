@@ -26,6 +26,8 @@ test('contrôles purs : matricule fiscal, totaux, date de paiement', () => {
   assert.equal(checkRow({ ...base, taxId: 'AB12' })[0].level, 'warning');
   assert.ok(checkRow({ ...base, paymentDate: null }).some((i) => i.code === 'PAYMENT_DATE_MISSING'));
   assert.ok(checkRow({ ...base, totalTax: '100.000' }).some((i) => i.code === 'TOTALS_MISMATCH'));
+  // Facture avec timbre fiscal : TTC = HT + TVA, le timbre est hors TTC → aucune erreur de totaux
+  assert.deepEqual(checkRow({ ...base, stampDuty: '1.000' }), []);
 });
 
 

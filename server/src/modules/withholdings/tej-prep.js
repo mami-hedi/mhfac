@@ -13,8 +13,9 @@ export function checkRow(r) {
   if (!r.taxId) add('TAXID_MISSING', `Matricule fiscal du fournisseur « ${r.supplierName} » manquant (ou CIN / passeport à renseigner autrement)`);
   else if (!MF_RE.test(normalizeMf(r.taxId))) add('TAXID_FORMAT', `Matricule fiscal « ${r.taxId} » : format attendu 7 chiffres + 1 lettre (ex. 1234567A) — à vérifier si c'est un CIN ou un passeport`, 'warning');
   if (!r.paymentDate) add('PAYMENT_DATE_MISSING', 'Aucun paiement enregistré : la date de paiement est requise par TEJ');
-  const ht = mil(r.totalHt); const tva = mil(r.totalTax); const ttc = mil(r.totalTtc); const timbre = mil(r.stampDuty ?? '0'); const ret = mil(r.amount);
-  if (ht + tva + timbre !== ttc) add('TOTALS_MISMATCH', 'HT + TVA (+ timbre) ≠ TTC : vérifier la facture');
+  const ht = mil(r.totalHt); const tva = mil(r.totalTax); const ttc = mil(r.totalTtc); const ret = mil(r.amount);
+  // Le timbre fiscal s'ajoute APRÈS le TTC (net à payer = TTC + timbre − retenue) : il n'entre pas dans cette égalité.
+  if (ht + tva !== ttc) add('TOTALS_MISMATCH', 'HT + TVA ≠ TTC (le timbre fiscal est hors TTC) : vérifier la facture');
   if (ret <= 0n) add('WITHHOLDING_ZERO', 'Retenue nulle');
   if (ret > ttc) add('WITHHOLDING_TOO_HIGH', 'La retenue dépasse le TTC');
   return issues;
