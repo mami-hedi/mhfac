@@ -61,3 +61,22 @@ test('BL généré depuis une commande : prix sur la quantité livrée (partiell
   const upd = ok(await c('PUT', `/delivery-notes/${bl.id}`, { token: A.token, body: { deliveryDate: today, vehiclePlate: '5 TUN 9', showPrices: true, lines: bl.lines.map((l) => ({ orderLineId: l.orderLineId, quantity: String(Number(l.quantity)) })) } }));
   assert.equal(upd.vehiclePlate, '5 TUN 9'); assert.equal(upd.pricing.totalTtc, '35.700');
 });
+
+test('BL avec prix : le FODEC de la commande / facture d\'origine est repris (mêmes totaux que le document source)', async () => {
+  const F = await registerCompany(app.call, 'Fodec BL SARL');
+  const cf = ok(await c('POST', '/clients', { token: F.token, body: { name: 'Client Fodec' } }), 201);
+  const t19 = ok(await c('GET', '/tax-rates', { token: F.token })).find((t) => t.rate === '19.00');
+  ok(await c('PATCH', '/companies/current/settings', { token: F.token, body: { sales: { fodecEnabled: true, fodecRate: '1.00' } } }));
+  // commande : 1 000 soumis au FODEC + 500 non soumis → FODEC 10, HT 1 500, TVA 19 % sur 1 510 = 286,900, TTC 1 796,900
+  const o = ok(await c('POST', '/orders', { token: F.token, body: { clientId: cf.id, issueDate: today, lines: [{ description: 'Soumis', quantity: 1, unitPrice: '1000', taxRateId: t19.id, fodec: true }, { description: 'Non soumis', quantity: 1, unitPrice: '500', taxRateId: t19.id, fodec: false }] } }), 201);
+  const co = ok(await c('POST', `/orders/${o.id}/confirm`, { token: F.token }));
+  assert.equal(co.fodecAmount, '10.000'); assert.equal(co.totalTtc, '1796.900');
+  const bl = ok(await c('POST', '/delivery-notes', { token: F.token, body: { orderId: co.id, deliveryDate: today, showPrices: true, lines: co.lines.map((l) => ({ orderLineId: l.id, quantity: 1 })) } }), 201);
+  assert.equal(bl.pricing.fodecAmount, '10.000'); assert.equal(bl.pricing.fodecRate, '1.00');
+  assert.equal(bl.pricing.totalHt, co.totalHt); assert.equal(bl.pricing.totalTax, co.totalTax); assert.equal(bl.pricing.totalTtc, co.totalTtc, 'BL livré en totalité = même TTC que la commande');
+  // livraison partielle : le FODEC suit la quantité livrée (2 × 1 000 soumis, 1 livré → FODEC 10, TVA 191,900, TTC 1 201,900)
+  const o2 = ok(await c('POST', '/orders', { token: F.token, body: { clientId: cf.id, issueDate: today, lines: [{ description: 'Soumis', quantity: 2, unitPrice: '1000', taxRateId: t19.id, fodec: true }] } }), 201);
+  const co2 = ok(await c('POST', `/orders/${o2.id}/confirm`, { token: F.token }));
+  const bl2 = ok(await c('POST', '/delivery-notes', { token: F.token, body: { orderId: co2.id, deliveryDate: today, showPrices: true, lines: [{ orderLineId: co2.lines[0].id, quantity: 1 }] } }), 201);
+  assert.equal(bl2.pricing.fodecAmount, '10.000'); assert.equal(bl2.pricing.totalHt, '1000.000'); assert.equal(bl2.pricing.totalTax, '191.900'); assert.equal(bl2.pricing.totalTtc, '1201.900');
+});

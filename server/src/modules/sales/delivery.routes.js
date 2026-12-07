@@ -44,22 +44,22 @@ async function findNote(conn, companyId, publicId, { forUpdate = false } = {}) {
 }
 
 // Prix du bon (option show_prices) : jamais stockés dans le bon, relus de la ligne d'origine (commande confirmée ou facture émise, donc figées)
-// et recalculés côté serveur (DECIMAL, mêmes règles d'arrondi que les documents). Hors timbre, FODEC et retenue : montants indicatifs.
+// et recalculés côté serveur (DECIMAL, mêmes règles d'arrondi que les documents). FODEC repris de la commande / facture d'origine ; timbre et retenue non inclus : montants indicatifs.
 async function pricingOf(conn, note, lines) {
   const oIds = lines.map((l) => l.order_line_id).filter(Boolean); const iIds = lines.map((l) => l.invoice_line_id).filter(Boolean);
   const price = new Map();
-  if (oIds.length) { const [rows] = await conn.query('SELECT id, unit_price, discount_pct, tax_rate FROM sales_order_lines WHERE id IN (?)', [oIds]); rows.forEach((x) => price.set(`o${x.id}`, x)); }
-  if (iIds.length) { const [rows] = await conn.query('SELECT id, unit_price, discount_pct, tax_rate FROM invoice_lines WHERE id IN (?)', [iIds]); rows.forEach((x) => price.set(`i${x.id}`, x)); }
+  if (oIds.length) { const [rows] = await conn.query('SELECT id, unit_price, discount_pct, tax_rate, fodec FROM sales_order_lines WHERE id IN (?)', [oIds]); rows.forEach((x) => price.set(`o${x.id}`, x)); }
+  if (iIds.length) { const [rows] = await conn.query('SELECT id, unit_price, discount_pct, tax_rate, fodec FROM invoice_lines WHERE id IN (?)', [iIds]); rows.forEach((x) => price.set(`i${x.id}`, x)); }
   const [[src]] = note.source_invoice_id
-    ? await conn.query('SELECT global_discount_pct FROM invoices WHERE id = ?', [note.source_invoice_id])
-    : await conn.query('SELECT global_discount_pct FROM sales_orders WHERE id = ?', [note.order_id]);
+    ? await conn.query('SELECT global_discount_pct, fodec_rate FROM invoices WHERE id = ?', [note.source_invoice_id])
+    : await conn.query('SELECT global_discount_pct, fodec_rate FROM sales_orders WHERE id = ?', [note.order_id]);
   const pl = lines.map((l) => price.get(l.invoice_line_id ? `i${l.invoice_line_id}` : `o${l.order_line_id}`));
   if (pl.some((x) => !x)) return null;
-  const c = computeDocument({ lines: lines.map((l, i) => ({ quantity: l.quantity, unitPrice: pl[i].unit_price, discountPct: pl[i].discount_pct, taxRate: pl[i].tax_rate })), globalDiscountPct: src?.global_discount_pct ?? 0 });
+  const c = computeDocument({ lines: lines.map((l, i) => ({ quantity: l.quantity, unitPrice: pl[i].unit_price, discountPct: pl[i].discount_pct, taxRate: pl[i].tax_rate, fodec: !!pl[i].fodec })), globalDiscountPct: src?.global_discount_pct ?? 0, fodecRate: src?.fodec_rate ?? 0 });
   return {
     lines: lines.map((l, i) => ({ unitPrice: pl[i].unit_price, discountPct: pl[i].discount_pct, taxRate: pl[i].tax_rate, netAmount: c.lines[i].netAmount })),
     subtotal: c.subtotal, globalDiscountPct: src?.global_discount_pct ?? '0.00', globalDiscountAmount: c.globalDiscountAmount, totalHt: c.totalHt, taxes: c.taxes, totalTax: c.totalTax, totalTtc: c.totalTtc,
-    fodecAmount: '0.000', stampDuty: '0.000', withholdingAmount: '0.000',
+    fodecRate: c.fodecRate, fodecAmount: c.fodecAmount, stampDuty: '0.000', withholdingAmount: '0.000',
   };
 }
 
