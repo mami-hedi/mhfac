@@ -20,7 +20,7 @@ const file = path.join(dir, `${need('DB_NAME')}_${stamp}.sql.gz`);
 // On utilise alors --skip-lock-tables (TiDB ne gère pas LOCK TABLES) : sauvegarde non transactionnelle, à lancer la nuit (faible activité).
 const consistency = process.env.BACKUP_SINGLE_TRANSACTION === 'false' ? ['--skip-lock-tables', '--skip-add-locks'] : ['--single-transaction'];
 const child = spawn(process.env.MYSQLDUMP_PATH ?? 'mysqldump', [
-  ...clientArgs().filter((x) => !x.startsWith('--default-character-set')), ...consistency, '--routines', '--triggers', '--default-character-set=utf8mb4', need('DB_NAME'),
+  ...clientArgs(undefined, 'DB', true).filter((x) => !x.startsWith('--default-character-set')), ...consistency, '--routines', '--triggers', '--default-character-set=utf8mb4', need('DB_NAME'),
 ], { env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
 let err = '';
 child.stderr.on('data', (d) => { err += d; });

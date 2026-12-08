@@ -5,16 +5,16 @@ export const need = (k) => { if (!process.env[k]) { console.error(`Variable manq
 
 // Options de connexion du client mysql / mysqldump. Base managée (TiDB Cloud, Aiven…) : DB_SSL=true -> connexion chiffrée.
 //  MYSQL_SSL_ARGS remplace les options TLS par défaut (ex. client MariaDB : "--ssl --ssl-verify-server-cert").
-//  MYSQL_EXTRA_ARGS ajoute des options libres (ex. "--set-gtid-purged=OFF").
+//  MYSQL_EXTRA_ARGS ajoute des options libres à mysqldump UNIQUEMENT (ex. "--column-statistics=0 --set-gtid-purged=OFF") : le client mysql les refuse.
 // `prefix` : « DB » (base source, par défaut) ou « VERIFY_TARGET » (serveur jetable distinct pour le test de restauration).
-export function clientArgs(dbName, prefix = 'DB') {
+export function clientArgs(dbName, prefix = 'DB', forDump = false) {
   const e = (k) => process.env[`${prefix}_${k}`];
   const a = [`--host=${need(`${prefix}_HOST`)}`, `--port=${e('PORT') || 3306}`, `--user=${need(`${prefix}_USER`)}`, '--default-character-set=utf8mb4'];
   if (e('SSL') === 'true') {
     if (process.env.MYSQL_SSL_ARGS) a.push(...process.env.MYSQL_SSL_ARGS.split(/\s+/).filter(Boolean));
     else { a.push('--ssl-mode=VERIFY_IDENTITY'); if (process.env.DB_SSL_CA_FILE) a.push(`--ssl-ca=${process.env.DB_SSL_CA_FILE}`); }
   }
-  if (process.env.MYSQL_EXTRA_ARGS) a.push(...process.env.MYSQL_EXTRA_ARGS.split(/\s+/).filter(Boolean));
+  if (forDump && process.env.MYSQL_EXTRA_ARGS) a.push(...process.env.MYSQL_EXTRA_ARGS.split(/\s+/).filter(Boolean));
   if (dbName) a.push(dbName);
   return a;
 }
