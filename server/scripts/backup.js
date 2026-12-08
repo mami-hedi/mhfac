@@ -1,7 +1,7 @@
 // Sauvegarde logique de la base (mysqldump, cohérente : --single-transaction) compressée en .sql.gz,
 // avec purge des anciennes sauvegardes. Aucun mot de passe sur la ligne de commande (variable MYSQL_PWD du processus enfant).
 //   npm run backup                 -> backups/mhfac_AAAAMMJJ_HHMMSS.sql.gz
-// Variables : DB_* (obligatoires ; DB_SSL=true pour TiDB Cloud, voir scripts/_db.js), BACKUP_DIR (défaut ./backups), BACKUP_RETENTION_DAYS (défaut 14), MYSQLDUMP_PATH (défaut "mysqldump").
+// Variables : DB_* (obligatoires ; DB_SSL=true pour TiDB Cloud, voir scripts/_db.js), BACKUP_DIR (défaut ./backups), BACKUP_RETENTION_DAYS (défaut 14), MYSQLDUMP_PATH (défaut "mysqldump"), BACKUP_SINGLE_TRANSACTION (défaut true ; false pour TiDB Cloud).
 // Restauration : voir docs/DEPLOIEMENT.md (npm run restore -- <fichier.sql.gz>).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,8 +16,11 @@ fs.mkdirSync(dir, { recursive: true });
 const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15);
 const file = path.join(dir, `${need('DB_NAME')}_${stamp}.sql.gz`);
 
+// BACKUP_SINGLE_TRANSACTION=false : pour TiDB Cloud, qui refuse la commande SAVEPOINT envoyée par mysqldump --single-transaction.
+// On utilise alors --skip-lock-tables (TiDB ne gère pas LOCK TABLES) : sauvegarde non transactionnelle, à lancer la nuit (faible activité).
+const consistency = process.env.BACKUP_SINGLE_TRANSACTION === 'false' ? ['--skip-lock-tables', '--skip-add-locks'] : ['--single-transaction'];
 const child = spawn(process.env.MYSQLDUMP_PATH ?? 'mysqldump', [
-  ...clientArgs().filter((x) => !x.startsWith('--default-character-set')), '--single-transaction', '--routines', '--triggers', '--default-character-set=utf8mb4', need('DB_NAME'),
+  ...clientArgs().filter((x) => !x.startsWith('--default-character-set')), ...consistency, '--routines', '--triggers', '--default-character-set=utf8mb4', need('DB_NAME'),
 ], { env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
 let err = '';
 child.stderr.on('data', (d) => { err += d; });

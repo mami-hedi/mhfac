@@ -31,6 +31,7 @@ jobs:
       DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
       DB_NAME: ${{ secrets.DB_NAME }}
       DB_SSL: 'true'
+      BACKUP_SINGLE_TRANSACTION: 'false'   # TiDB Cloud refuse SAVEPOINT (mysqldump --single-transaction)
       DB_SSL_CA_FILE: /etc/ssl/certs/ca-certificates.crt   # certificats de confiance du système (TiDB Cloud utilise une autorité publique)
       MYSQL_EXTRA_ARGS: '--column-statistics=0 --set-gtid-purged=OFF'
       BACKUP_DIR: ${{ github.workspace }}/backups
