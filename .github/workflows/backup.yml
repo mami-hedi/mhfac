@@ -48,7 +48,10 @@ jobs:
         working-directory: server
         run: |
           npm ci --omit=dev
-          sudo apt-get update -y && sudo apt-get install -y mysql-client
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends mysql-client-core-8.0
+          mysqldump --version
+          mysql --version
       - name: Vérifier la présence des secrets
         run: |
           for v in DB_HOST DB_USER DB_PASSWORD DB_NAME BACKUP_PASSPHRASE; do
