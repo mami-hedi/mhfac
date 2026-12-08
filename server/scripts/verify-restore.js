@@ -75,7 +75,8 @@ try {
 
   if (!noSource) {
     src = await mysql.createConnection(connOpts(dbName));
-    await src.query('SET SESSION TRANSACTION READ ONLY');
+    // Garde-fou : session en lecture seule quand le serveur le permet (TiDB ne gère pas cette option : le script ne fait de toute façon que des SELECT).
+    try { await src.query('SET SESSION TRANSACTION READ ONLY'); } catch { /* ignoré */ }
     const st = await tables(src, dbName);
     const missing = st.filter((t) => !rt.includes(t)); const extra = rt.filter((t) => !st.includes(t));
     if (missing.length) warn(`tables de la base source absentes de la sauvegarde (créées après elle ?) : ${missing.join(', ')}`); else okMsg('toutes les tables de la base source sont dans la sauvegarde');
