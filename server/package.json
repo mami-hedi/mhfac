@@ -20,7 +20,8 @@
     "bench": "node --env-file=.env.test scripts/perf-bench.js",
     "create-admin": "node --env-file=.env scripts/create-platform-admin.js",
     "create-admin:cloud": "node scripts/create-platform-admin.js",
-    "test": "node --env-file=.env.test --test --test-concurrency=1"
+    "test": "node --env-file=.env.test --test --test-concurrency=1",
+    "verify-restore": "node --env-file=.env scripts/verify-restore.js"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.0.13",

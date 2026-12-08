@@ -1,15 +1,15 @@
 // Sauvegarde logique de la base (mysqldump, cohérente : --single-transaction) compressée en .sql.gz,
 // avec purge des anciennes sauvegardes. Aucun mot de passe sur la ligne de commande (variable MYSQL_PWD du processus enfant).
 //   npm run backup                 -> backups/mhfac_AAAAMMJJ_HHMMSS.sql.gz
-// Variables : DB_* (obligatoires), BACKUP_DIR (défaut ./backups), BACKUP_RETENTION_DAYS (défaut 14), MYSQLDUMP_PATH (défaut "mysqldump").
+// Variables : DB_* (obligatoires ; DB_SSL=true pour TiDB Cloud, voir scripts/_db.js), BACKUP_DIR (défaut ./backups), BACKUP_RETENTION_DAYS (défaut 14), MYSQLDUMP_PATH (défaut "mysqldump").
 // Restauration : voir docs/DEPLOIEMENT.md (npm run restore -- <fichier.sql.gz>).
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { pipeline } from 'node:stream/promises';
+import { clientArgs, childEnv, need } from './_db.js';
 
-const need = (k) => { if (!process.env[k]) { console.error(`Variable manquante : ${k}`); process.exit(1); } return process.env[k]; };
 const dir = path.resolve(process.env.BACKUP_DIR ?? 'backups');
 const keepDays = Number(process.env.BACKUP_RETENTION_DAYS ?? 14);
 fs.mkdirSync(dir, { recursive: true });
@@ -17,9 +17,8 @@ const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '_').sl
 const file = path.join(dir, `${need('DB_NAME')}_${stamp}.sql.gz`);
 
 const child = spawn(process.env.MYSQLDUMP_PATH ?? 'mysqldump', [
-  `--host=${need('DB_HOST')}`, `--port=${process.env.DB_PORT ?? 3306}`, `--user=${need('DB_USER')}`,
-  '--single-transaction', '--routines', '--triggers', '--default-character-set=utf8mb4', process.env.DB_NAME,
-], { env: { ...process.env, MYSQL_PWD: process.env.DB_PASSWORD ?? '' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  ...clientArgs().filter((x) => !x.startsWith('--default-character-set')), '--single-transaction', '--routines', '--triggers', '--default-character-set=utf8mb4', need('DB_NAME'),
+], { env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
 let err = '';
 child.stderr.on('data', (d) => { err += d; });
 const exited = new Promise((res, rej) => { child.on('error', rej); child.on('close', res); });

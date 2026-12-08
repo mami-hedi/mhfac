@@ -30,3 +30,9 @@ server/uploads/
 Thumbs.db
 .vscode/
 .idea/
+
+# Sauvegardes de la base : contiennent les données clients, JAMAIS dans Git
+backups/
+**/backups/
+*.sql
+*.sql.gz

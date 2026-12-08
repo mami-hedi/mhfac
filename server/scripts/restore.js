@@ -6,14 +6,13 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { pipeline } from 'node:stream/promises';
+import { clientArgs, childEnv } from './_db.js';
 
 const args = process.argv.slice(2);
 const file = args.find((a) => !a.startsWith('--'));
 if (!file || !fs.existsSync(file)) { console.error('Usage : npm run restore -- <fichier.sql.gz> --yes'); process.exit(1); }
 if (!args.includes('--yes')) { console.error(`Restauration vers la base « ${process.env.DB_NAME} » : opération destructive. Relancez avec --yes pour confirmer (et arrêtez l'API).`); process.exit(1); }
-const child = spawn(process.env.MYSQL_PATH ?? 'mysql', [
-  `--host=${process.env.DB_HOST}`, `--port=${process.env.DB_PORT ?? 3306}`, `--user=${process.env.DB_USER}`, '--default-character-set=utf8mb4', process.env.DB_NAME,
-], { env: { ...process.env, MYSQL_PWD: process.env.DB_PASSWORD ?? '' }, stdio: ['pipe', 'inherit', 'pipe'] });
+const child = spawn(process.env.MYSQL_PATH ?? 'mysql', clientArgs(process.env.DB_NAME), { env: childEnv(), stdio: ['pipe', 'inherit', 'pipe'] });
 let err = '';
 child.stderr.on('data', (d) => { err += d; });
 const exited = new Promise((res, rej) => { child.on('error', rej); child.on('close', res); });

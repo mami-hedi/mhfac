@@ -136,6 +136,10 @@ Produit `server/backups/<base>_AAAAMMJJ_HHMMSS.sql.gz` (dump cohérent, sans ver
 - Windows : Planificateur de tâches → action « Démarrer un programme » : `cmd /c "cd /d D:\Projects\mhfac\server && npm run backup"`.
 - Linux : `0 2 * * * cd /opt/mhfac/server && npm run backup >> /var/log/mhfac-backup.log 2>&1`.
 
+### Vérifier qu'une sauvegarde est utilisable (à faire régulièrement)
+
+`npm run verify-restore` restaure la dernière sauvegarde dans une base jetable, contrôle et la supprime. Détails, planification et surveillance externe : **docs/phase-9AM-sauvegarde-surveillance.md**.
+
 ### Restaurer
 
 1. **Arrêter l'API.**

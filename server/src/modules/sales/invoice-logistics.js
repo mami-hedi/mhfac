@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { HttpError } from '../../utils/httpError.js';
 import { audit } from '../../core/audit.js';
 import { newPublicId } from '../../core/ids.js';
-import { ensureDefaultWarehouse, findWarehouse, moveStock, reverseSource } from '../stock/stock.service.js';
+import { ensureDefaultWarehouse, findWarehouse, moveStock, reverseSource, signedScaled } from '../stock/stock.service.js';
 import { getSettings } from '../companies/settings.js';
 import { fromScaled, toScaled } from '../../core/calc.js';
 import { todayTunis } from './common.js';
@@ -58,7 +58,7 @@ export async function stockCheck(conn, auth, { warehouseId, lines }) {
     const [[p]] = await conn.query('SELECT id, name, track_stock, type FROM products WHERE company_id = ? AND public_id = ?', [auth.companyId, pid]);
     if (!p || !p.track_stock || p.type !== 'product') continue;
     const [[lv]] = await conn.query('SELECT COALESCE(quantity, 0) AS q FROM stock_levels WHERE product_id = ? AND warehouse_id = ?', [p.id, whId]);
-    const avail = toScaled(lv?.q ?? '0', 4);
+    const avail = signedScaled(lv?.q ?? '0', 4); // le stock réel peut être négatif
     out.push({ productId: pid, name: p.name, available: fromScaled(avail, 4), requested: fromScaled(q, 4), insufficient: avail < q });
   }
   const short = out.some((o) => o.insufficient);

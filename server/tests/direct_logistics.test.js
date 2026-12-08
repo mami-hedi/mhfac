@@ -43,6 +43,8 @@ test('vente directe : un stock insuffisant ne bloque JAMAIS la facture (stock n�
   const d = ok(await saleInv([L(prod, 50)], { stockExit: true }), 201);
   const sc = ok(await c('POST', '/invoices/stock-check', { token: A.token, body: { lines: [{ productId: prod.id, quantity: 50 }] } })); assert.equal(sc.hasShortage, true); assert.equal(sc.willBlock, false);
   const iss = ok(await c('POST', `/invoices/${d.id}/issue`, { token: A.token })); assert.equal(iss.status, 'issued'); assert.equal(await qty(), -40, 'stock négatif accepté');
+  // régression : une vérification de disponibilité sur un stock DÉJÀ négatif ne doit pas faire une erreur 500
+  for (const url of ['/invoices/stock-check', '/stock/availability']) { const av = ok(await c('POST', url, { token: A.token, body: { lines: [{ productId: prod.id, quantity: 5 }] } })); assert.equal(av.items[0].available, '-40.0000'); assert.equal(av.items[0].insufficient, true); }
   ok(await c('POST', `/invoices/${d.id}/cancel`, { token: A.token, body: { reason: 'Test stock négatif' } })); assert.equal(await qty(), 10);
   const s = ok(await saleInv([L(svc, 1)], { stockExit: true }), 201);
   assert.equal(code(await c('POST', `/invoices/${s.id}/issue`, { token: A.token })), 'NOTHING_TO_STOCK');

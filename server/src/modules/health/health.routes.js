@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { pingDb } from '../../config/db.js';
+import { reportHealth } from '../../core/uptime-alert.js';
 
 const router = Router();
 
@@ -14,6 +15,7 @@ router.get('/', async (_req, res) => {
   } catch {
     db = 'down';
   }
+  reportHealth(db === 'up').catch(() => {}); // alerte e-mail (ALERT_EMAIL) en cas de base indisponible
   res.status(db === 'up' ? 200 : 503).json({
     data: { status: db === 'up' ? 'ok' : 'degraded', db, service: 'mhfac-api', time: new Date().toISOString(), dbMs: Date.now() - t0, uptimeSeconds: Math.round(process.uptime()) },
   });
