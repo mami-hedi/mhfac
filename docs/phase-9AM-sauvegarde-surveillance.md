@@ -21,6 +21,8 @@ npm run backup            # -> backups/<base>_AAAAMMJJ_HHMMSS.sql.gz
 - **Copiez le fichier hors de votre PC** (disque externe ou stockage en ligne **à accès restreint**). Il contient les données de vos clients : ne le partagez pas et ne l'envoyez jamais par e-mail ni sur GitHub. `.gitignore` exclut désormais `backups/`, `*.sql`, `*.sql.gz`.
 - Conservation : 14 jours par défaut (`BACKUP_RETENTION_DAYS`).
 
+> **Vous travaillez en ligne, sans poste local avec MySQL ?** Passez directement au §6 : la sauvegarde et le test tournent chez GitHub, sans rien installer.
+
 ## 3. Test de restauration (la preuve que la sauvegarde sert à quelque chose)
 ```powershell
 npm run verify-restore                       # dernière sauvegarde de backups/
@@ -61,3 +63,23 @@ Deux niveaux complémentaires :
 
 ## 6. Tests
 `backup_verify.test.js` (sauvegarde réelle → restauration jetable → contrôles ; sauvegarde tronquée refusée ; absence de fichier) et `uptime_alert.test.js` (2 sondes, un seul e-mail, rappel 6 h, retour à la normale, sans ALERT_EMAIL).
+
+## 6. 100 % en ligne : sauvegarde et test automatiques avec GitHub Actions
+Le fichier `.github/workflows/backup.yml` fait chaque nuit (02h30 à Tunis) : sauvegarde de la base TiDB → **restauration dans un MySQL jetable** du runner (la production n'est pas utilisée pour le test) → contrôles → **chiffrement AES-256** → conservation 14 jours en « artefact » téléchargeable. Il se lance aussi à la main. S'il échoue, GitHub vous envoie un e-mail (vérifiez dans GitHub → Settings → Notifications → Actions).
+
+**Mise en place (une seule fois) :**
+1. **Rendre le dépôt privé** : GitHub → dépôt → Settings → Danger Zone → Change visibility → Private. À faire AVANT : les artefacts d'un dépôt public sont accessibles à tous, même chiffrés.
+2. Dépôt → Settings → *Secrets and variables* → *Actions* → *New repository secret*. Créez **à la main, dans cette page GitHub uniquement** (jamais dans un message ni dans un fichier) :
+   - `DB_HOST`, `DB_PORT` (4000 pour TiDB Cloud si vide), `DB_USER`, `DB_PASSWORD`, `DB_NAME` : les mêmes valeurs que sur Render ;
+   - `BACKUP_PASSPHRASE` : une phrase de passe longue et aléatoire de votre choix, **à garder dans un gestionnaire de mots de passe** : sans elle, les sauvegardes sont illisibles.
+3. Pousser le fichier `.github/workflows/backup.yml`, puis onglet **Actions** → « Sauvegarde et test de restauration » → **Run workflow**. Le premier lancement valide tout (voir les limites).
+4. Résultat : dans l'exécution, la ligne « Résultat : RESTAURATION VÉRIFIÉE » ; en bas de page, l'artefact `sauvegarde-mhfac-…` à télécharger (une fois par mois, copiez-le dans un stockage à accès restreint hors de GitHub).
+
+**Déchiffrer une sauvegarde** (sur un poste avec gpg) : `gpg -d fichier.sql.gz.gpg > fichier.sql.gz` (la phrase de passe est demandée), puis `npm run restore` comme au §4.
+
+**Limites à connaître :**
+- Ce workflow n'a pas pu être exécuté depuis mon environnement (GitHub Actions, TiDB Cloud) : les étapes ont été simulées en local (sauvegarde, test sur serveur séparé, chiffrement/déchiffrement identique), mais le **premier lancement chez vous est le vrai test**. Si `mysqldump` refuse une option chez TiDB, envoyez-moi le message d'erreur (sans secret).
+- GitHub peut désactiver les workflows planifiés après 60 jours sans activité sur le dépôt : un message vous prévient ; relancez-le au besoin.
+- Les artefacts ne durent que 14 jours : téléchargez-en un régulièrement.
+- Le dépôt privé consomme des minutes GitHub gratuites (environ 3 à 5 min par nuit ; quota gratuit à vérifier sur votre compte).
+- Alternative payante : une tâche planifiée (Cron Job) sur Render, à vérifier selon votre offre.

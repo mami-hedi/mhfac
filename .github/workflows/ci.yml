@@ -2,9 +2,13 @@ name: CI
 on:
   push: { branches: [main] }
   pull_request:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true   # un nouveau push annule l'exécution précédente encore en cours
 jobs:
   server:
     runs-on: ubuntu-latest
+    timeout-minutes: 25      # sans limite, un test bloqué tourne 6 h (360 min facturées sur un dépôt privé)
     services:
       mysql:
         image: mysql:8.0
@@ -22,9 +26,10 @@ jobs:
         run: |
           cp .env.test.example .env.test
           sed -i 's/^DB_HOST=.*/DB_HOST=127.0.0.1/; s/^DB_USER=.*/DB_USER=root/; s/^DB_PASSWORD=.*/DB_PASSWORD=root/' .env.test
-      - run: npm test
+      - run: npm test -- --test-timeout=240000   # un test bloqué échoue en 4 min avec son nom, au lieu de bloquer toute l'exécution
   client:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults: { run: { working-directory: client } }
     steps:
       - uses: actions/checkout@v4

@@ -6,9 +6,11 @@ export const need = (k) => { if (!process.env[k]) { console.error(`Variable manq
 // Options de connexion du client mysql / mysqldump. Base managée (TiDB Cloud, Aiven…) : DB_SSL=true -> connexion chiffrée.
 //  MYSQL_SSL_ARGS remplace les options TLS par défaut (ex. client MariaDB : "--ssl --ssl-verify-server-cert").
 //  MYSQL_EXTRA_ARGS ajoute des options libres (ex. "--set-gtid-purged=OFF").
-export function clientArgs(dbName) {
-  const a = [`--host=${need('DB_HOST')}`, `--port=${process.env.DB_PORT ?? 3306}`, `--user=${need('DB_USER')}`, '--default-character-set=utf8mb4'];
-  if (process.env.DB_SSL === 'true') {
+// `prefix` : « DB » (base source, par défaut) ou « VERIFY_TARGET » (serveur jetable distinct pour le test de restauration).
+export function clientArgs(dbName, prefix = 'DB') {
+  const e = (k) => process.env[`${prefix}_${k}`];
+  const a = [`--host=${need(`${prefix}_HOST`)}`, `--port=${e('PORT') || 3306}`, `--user=${need(`${prefix}_USER`)}`, '--default-character-set=utf8mb4'];
+  if (e('SSL') === 'true') {
     if (process.env.MYSQL_SSL_ARGS) a.push(...process.env.MYSQL_SSL_ARGS.split(/\s+/).filter(Boolean));
     else { a.push('--ssl-mode=VERIFY_IDENTITY'); if (process.env.DB_SSL_CA_FILE) a.push(`--ssl-ca=${process.env.DB_SSL_CA_FILE}`); }
   }
@@ -16,12 +18,12 @@ export function clientArgs(dbName) {
   if (dbName) a.push(dbName);
   return a;
 }
-export const childEnv = () => ({ ...process.env, MYSQL_PWD: process.env.DB_PASSWORD ?? '' });
+export const childEnv = (prefix = 'DB') => ({ ...process.env, MYSQL_PWD: process.env[`${prefix}_PASSWORD`] ?? '' });
 
 // Exécute une requête SQL via le client mysql (utile pour CREATE/DROP DATABASE) ; renvoie la sortie texte.
-export function runSql(sql, dbName) {
+export function runSql(sql, dbName, prefix = 'DB') {
   return new Promise((resolve, reject) => {
-    const c = spawn(process.env.MYSQL_PATH ?? 'mysql', [...clientArgs(dbName), '--batch', '--skip-column-names', '-e', sql], { env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    const c = spawn(process.env.MYSQL_PATH ?? 'mysql', [...clientArgs(dbName, prefix), '--batch', '--skip-column-names', '-e', sql], { env: childEnv(prefix), stdio: ['ignore', 'pipe', 'pipe'] });
     let out = ''; let err = '';
     c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { err += d; });
     c.on('error', reject);

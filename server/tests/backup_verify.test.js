@@ -20,6 +20,15 @@ test('sauvegarde puis test de restauration : base jetable créée, contrôlée, 
   assert.match(v.stdout, /RESTAURATION VÉRIFIÉE/); assert.match(v.stdout, /base jetable supprimée/);
 });
 
+test('test de restauration sur un serveur SÉPARÉ (VERIFY_TARGET_*) : la base source n\'est pas utilisée pour la base jetable', { skip: !can && 'mysqldump / mysql absents' }, () => {
+  const t = { VERIFY_TARGET_HOST: process.env.DB_HOST, VERIFY_TARGET_PORT: process.env.DB_PORT ?? '3306', VERIFY_TARGET_USER: process.env.DB_USER, VERIFY_TARGET_PASSWORD: process.env.DB_PASSWORD ?? '' };
+  const v = run('verify-restore.js', [], { BACKUP_DIR: dir, ...t });
+  if (/droits insuffisants/.test(v.stdout)) return;
+  assert.equal(v.status, 0, v.stdout + v.stderr); assert.match(v.stdout, /RESTAURATION VÉRIFIÉE/);
+  const bad = run('verify-restore.js', [], { BACKUP_DIR: dir, ...t, VERIFY_TARGET_HOST: '127.0.0.1', VERIFY_TARGET_PORT: '1' });
+  assert.notEqual(bad.status, 0, 'serveur cible injoignable : échec, jamais de repli silencieux sur la production');
+});
+
 test('une sauvegarde tronquée est détectée comme inutilisable (jamais « vérifiée »)', { skip: !can && 'mysqldump / mysql absents' }, () => {
   const f = fs.readdirSync(dir).find((x) => x.endsWith('.sql.gz')); assert.ok(f);
   const buf = fs.readFileSync(path.join(dir, f)); const bad = path.join(dir, `${f.replace('.sql.gz', '')}_tronque.sql.gz`);
