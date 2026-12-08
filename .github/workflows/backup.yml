@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   backup:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       mysql:                # serveur JETABLE, détruit à la fin : la production n'est jamais utilisée pour le test
