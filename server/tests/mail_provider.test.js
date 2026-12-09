@@ -36,7 +36,7 @@ test('Resend : refus du fournisseur = erreur sans fuite de la clé', async () =>
 test('inscription réussie même si le fournisseur d\'e-mail est en panne ; renvoi possible ensuite', async () => {
   const email = uniqueEmail('reg');
   const r = await withResend(async () => { throw new Error('réseau coupé'); }, () =>
-    app.call('POST', '/auth/register-company', { body: { companyName: 'Panne SARL', fullName: 'Test Panne', email, password: PASSWORD } }));
+    app.call('POST', '/auth/register-company', { body: { companyName: 'Panne SARL', acceptTerms: true, fullName: 'Test Panne', email, password: PASSWORD } }));
   assert.equal(r.status, 201, r.raw);
   const token = r.body.data.accessToken;
   const before = sentMails.length;

@@ -9,7 +9,7 @@ test.after(() => app.close());
 
 test('inscription : cree entreprise + proprietaire, cookie httpOnly/SameSite=Strict, jamais de hash dans la reponse', async () => {
   const email = uniqueEmail('reg');
-  const r = await app.call('POST', '/auth/register-company', { body: { companyName: 'ACME SARL', taxId: '1234567/A', fullName: 'Ali Ben', email, password: PASSWORD } });
+  const r = await app.call('POST', '/auth/register-company', { body: { companyName: 'ACME SARL', taxId: '1234567/A', acceptTerms: true, fullName: 'Ali Ben', email, password: PASSWORD } });
   assert.equal(r.status, 201);
   assert.equal(r.body.data.role, 'owner');
   assert.ok(r.body.data.accessToken);
@@ -22,9 +22,9 @@ test('inscription : cree entreprise + proprietaire, cookie httpOnly/SameSite=Str
 
 test('inscription : e-mail deja utilise -> 409, mot de passe faible -> 400', async () => {
   const o = await registerCompany(app.call);
-  const dup = await app.call('POST', '/auth/register-company', { body: { companyName: 'X Y', fullName: 'Dup', email: o.email, password: PASSWORD } });
+  const dup = await app.call('POST', '/auth/register-company', { body: { companyName: 'X Y', acceptTerms: true, fullName: 'Dup', email: o.email, password: PASSWORD } });
   assert.equal(dup.status, 409);
-  const weak = await app.call('POST', '/auth/register-company', { body: { companyName: 'X Y', fullName: 'Weak', email: uniqueEmail(), password: 'court' } });
+  const weak = await app.call('POST', '/auth/register-company', { body: { companyName: 'X Y', acceptTerms: true, fullName: 'Weak', email: uniqueEmail(), password: 'court' } });
   assert.equal(weak.status, 400);
   assert.equal(weak.body.error.code, 'VALIDATION_ERROR');
 });

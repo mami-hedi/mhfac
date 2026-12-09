@@ -37,7 +37,7 @@ export async function startApp() {
 
 export async function registerCompany(call, name = 'Société Test') {
   const email = uniqueEmail('owner');
-  const r = await call('POST', '/auth/register-company', { body: { companyName: `${name} ${email}`, fullName: 'Propriétaire Test', email, password: PASSWORD } });
+  const r = await call('POST', '/auth/register-company', { body: { companyName: `${name} ${email}`, acceptTerms: true, fullName: 'Propriétaire Test', email, password: PASSWORD } });
   if (r.status !== 201) throw new Error(`register failed: ${r.raw}`);
   await pool.query('UPDATE users SET email_verified_at = UTC_TIMESTAMP() WHERE public_id = ?', [r.body.data.user.id]); // les tests simulent le clic sur le lien de confirmation
   return { email, token: r.body.data.accessToken, cookie: r.cookie, companyId: r.body.data.company.id, userId: r.body.data.user.id };

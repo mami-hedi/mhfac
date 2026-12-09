@@ -17,7 +17,7 @@
 
 | Méthode | Chemin | Accès | Permission | Offre |
 | --- | --- | --- | --- | --- |
-| POST | `/auth/register-company` | Publique | — | — |
+| POST | `/auth/register-company` | Publique | — | — (corps : `acceptTerms: true` obligatoire, enregistré avec la version des conditions) |
 | POST | `/auth/login` | Publique | — | — |
 | POST | `/auth/refresh` | Publique | — | — |
 | POST | `/auth/logout` | Publique | — | — |

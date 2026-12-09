@@ -13,6 +13,7 @@ import StatusPage from './pages/StatusPage.jsx';
 // Chargement à la demande : chaque écran est un fichier séparé (le premier affichage télécharge beaucoup moins de code).
 const LandingPage = lazy(() => import('./pages/landing/LandingPage.jsx'));
 const NotificationsPage = lazy(() => import('./features/notifications/NotificationsPage.jsx'));
+const LegalPages = { Cgu: lazy(() => import('./pages/legal/LegalPages.jsx').then((m) => ({ default: m.Cgu }))), Confidentialite: lazy(() => import('./pages/legal/LegalPages.jsx').then((m) => ({ default: m.Confidentialite }))), Mentions: lazy(() => import('./pages/legal/LegalPages.jsx').then((m) => ({ default: m.MentionsLegales }))) };
 const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPasswordPage.jsx'));
 const ResetPasswordPage = lazy(() => import('./pages/auth/ResetPasswordPage.jsx'));
 const VerifyEmailPage = lazy(() => import('./pages/auth/VerifyEmailPage.jsx'));
@@ -79,6 +80,9 @@ export default function App() {
     <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-slate-500" role="status">Chargement…</div>}>
     <Routes>
       <Route path="/status" element={<StatusPage />} />
+      <Route path="/legal/cgu" element={<LegalPages.Cgu />} />
+      <Route path="/legal/confidentialite" element={<LegalPages.Confidentialite />} />
+      <Route path="/legal/mentions-legales" element={<LegalPages.Mentions />} />
       <Route element={<AuthLayout />}>
         <Route element={<PublicOnly />}>
           <Route path="/login" element={<LoginPage />} />

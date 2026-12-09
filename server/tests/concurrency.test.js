@@ -73,7 +73,7 @@ test('avoirs simultanés sur la même ligne : on ne rembourse jamais plus que fa
 
 test('inscription simultanée avec la même adresse : un seul compte, jamais de 5xx', async () => {
   const email = uniqueEmail('dup');
-  const rs = await par(6, () => c('POST', '/auth/register-company', { body: { companyName: 'Doublon SARL', fullName: 'Double Clic', email, password: PASSWORD } }));
+  const rs = await par(6, () => c('POST', '/auth/register-company', { body: { companyName: 'Doublon SARL', acceptTerms: true, fullName: 'Double Clic', email, password: PASSWORD } }));
   assert.ok(rs.every((r) => r.status < 500), rs.map((r) => `${r.status}:${r.raw.slice(0, 80)}`).join(' | '));
   assert.equal(count(rs, 201), 1);
   const [[n]] = await pool.query('SELECT COUNT(*) AS n FROM users WHERE email = ?', [email]); assert.equal(Number(n.n), 1);

@@ -17,6 +17,7 @@ const schema = z.object({
   email: z.string().trim().min(1, 'E-mail requis').email('E-mail invalide'),
   password: passwordRules,
   confirm: z.string(),
+  acceptTerms: z.literal(true, { errorMap: () => ({ message: "Vous devez accepter les conditions et la politique de confidentialité" }) }),
 }).refine((v) => v.password === v.confirm, { path: ['confirm'], message: 'Les mots de passe ne correspondent pas' });
 
 export default function RegisterPage() {
@@ -68,6 +69,13 @@ export default function RegisterPage() {
         <Input label="Adresse e-mail" type="email" autoComplete="email" error={errors.email?.message} {...register('email')} />
         <Input label="Mot de passe" type="password" autoComplete="new-password" hint={PASSWORD_HINT} error={errors.password?.message} {...register('password')} />
         <Input label="Confirmer le mot de passe" type="password" autoComplete="new-password" error={errors.confirm?.message} {...register('confirm')} />
+        <div>
+          <label className="flex items-start gap-2 text-sm text-slate-700">
+            <input type="checkbox" className="mt-1 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-600" aria-invalid={!!errors.acceptTerms} {...register('acceptTerms')} />
+            <span>J'ai lu et j'accepte les <Link to="/legal/cgu" target="_blank" className="font-medium text-brand-600 underline">conditions générales d'utilisation</Link> et la <Link to="/legal/confidentialite" target="_blank" className="font-medium text-brand-600 underline">politique de confidentialité</Link>, y compris l'hébergement des données par des prestataires hors de Tunisie.</span>
+          </label>
+          {errors.acceptTerms && <p role="alert" className="mt-1 text-xs text-red-600">{errors.acceptTerms.message}</p>}
+        </div>
         <Button type="submit" loading={isSubmitting} className="w-full">Créer mon espace</Button>
       </form>
       <p className="mt-6 text-center text-sm text-slate-600">

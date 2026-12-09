@@ -26,7 +26,7 @@ test('F2 — /auth/me, /auth/refresh restent utilisables en rafale (pas de bloca
 });
 
 test('F3 — mots de passe faibles ou ambigus refusés à l\'inscription', async () => {
-  const body = (password) => ({ companyName: 'Faible SARL', fullName: 'Test Faible', email: `faible${Date.now()}${Math.floor(Math.random() * 1e4)}@exemple.tn`, password });
+  const body = (password) => ({ companyName: 'Faible SARL', acceptTerms: true, fullName: 'Test Faible', email: `faible${Date.now()}${Math.floor(Math.random() * 1e4)}@exemple.tn`, password });
   for (const pw of ['Password123', 'motdepasse2026', 'azerty12345', '1111111111', 'a'.repeat(73) + '1', 'é'.repeat(40) + '1']) {
     const r = await c('POST', '/auth/register-company', { body: body(pw) });
     assert.equal(r.status, 400, `mot de passe refusé : ${pw.slice(0, 12)}…`);
@@ -62,7 +62,7 @@ test('PATCH partiel : les champs non envoyés ne sont JAMAIS remis à leur valeu
 
 test('e-mails de documents : refusés tant que l\'adresse du compte n\'est pas confirmée', async () => {
   const email = `nonverifie${Date.now()}@exemple.tn`;
-  const r = await c('POST', '/auth/register-company', { body: { companyName: 'Non Verifie SARL', fullName: 'Non Verifie', email, password: 'Tr0ubadour&Chaise-77' } });
+  const r = await c('POST', '/auth/register-company', { body: { companyName: 'Non Verifie SARL', acceptTerms: true, fullName: 'Non Verifie', email, password: 'Tr0ubadour&Chaise-77' } });
   assert.equal(r.status, 201);
   const tk = r.body.data.accessToken;
   const tax = (await c('GET', '/tax-rates', { token: tk })).body.data.find((t) => t.rate === '19.00');

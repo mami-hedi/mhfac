@@ -92,7 +92,7 @@ test('abonnement expiré/annulé : lecture seule ; suspension d\'entreprise ; pl
 });
 
 test('inscription : l\'offre choisie est attribuée dès le départ (essai sur cette offre) ; offre inconnue ou « sur demande » refusée', async () => {
-  const reg = (extra) => { const email = uniqueEmail('plan'); return c('POST', '/auth/register-company', { body: { companyName: `Choix ${email}`, fullName: 'Choix Test', email, password: PASSWORD, ...extra } }); };
+  const reg = (extra) => { const email = uniqueEmail('plan'); return c('POST', '/auth/register-company', { body: { companyName: `Choix ${email}`, acceptTerms: true, fullName: 'Choix Test', email, password: PASSWORD, ...extra } }); };
   const r = await reg({ planCode: 'auto_entrepreneur' }); assert.equal(r.status, 201, r.raw);
   const sub = ok(await c('GET', '/subscription', { token: r.body.data.accessToken }));
   assert.equal(sub.plan.code, 'auto_entrepreneur'); assert.equal(sub.status, 'trial'); assert.equal(sub.limits.invoicesPerMonth, 50);

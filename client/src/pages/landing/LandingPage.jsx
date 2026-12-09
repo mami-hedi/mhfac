@@ -9,12 +9,17 @@ import {
 } from 'lucide-react';
 import { usePublicPlans } from './plans.js';
 import Carousel from './Carousel.jsx';
+import DemoVideo from './DemoVideo.jsx';
 
 const SLIDES = [
   { src: "/landing/app-tableau-de-bord.jpg", title: "Tableau de bord", text: "Chiffre d'affaires, encaissements, impayés et alertes de stock, calculés côté serveur.", alt: "Tableau de bord MHFac : chiffre d'affaires, encaissements, factures impayées et soldes (données de démonstration)" },
+  { src: "/landing/app-factures.jpg", title: "Factures de vente", text: "Numérotation continue, statuts, relances et export : toutes vos factures au même endroit.", alt: "Liste des factures de vente avec statuts et échéances dans MHFac (données de démonstration)" },
   { src: "/landing/app-facture-detail.jpg", title: "Facture détaillée", text: "TVA, timbre fiscal, règlement, retenue à la source et avoir depuis la même fiche.", alt: "Fiche d'une facture de vente dans MHFac avec totaux, règlement et avoir (données de démonstration)" },
   { src: "/landing/app-paiements.jpg", title: "Paiements clients", text: "Espèces, virements, chèques et traites rattachés aux factures, annulables avec traçabilité.", alt: "Liste des règlements clients dans MHFac (données de démonstration)" },
   { src: "/landing/app-achats.jpg", title: "Factures d'achat", text: "Suivez ce que vous devez à vos fournisseurs et les échéances en retard.", alt: "Liste des factures d'achat fournisseurs dans MHFac (données de démonstration)" },
+  { src: "/landing/app-stock.jpg", title: "Stock et alertes", text: "Quantités par entrepôt, valeur du stock et alerte dès qu'un article passe sous son seuil.", alt: "Inventaire du stock par entrepôt avec alerte de seuil dans MHFac (données de démonstration)" },
+  { src: "/landing/app-retenue.jpg", title: "Retenue à la source", text: "Préparation de la déclaration TEJ : codes d'opération, contrôles et fichier XML à déposer vous-même.", alt: "Préparation de la déclaration TEJ de la retenue à la source dans MHFac (données de démonstration)" },
+  { src: "/landing/app-rapports.jpg", title: "Rapports et statistiques", text: "Chiffre d'affaires, impayés, TVA, trésorerie : exports CSV, Excel et PDF.", alt: "Rapport du chiffre d'affaires par période avec graphique dans MHFac (données de démonstration)" },
 ];
 
 const wa = (msg) => "https://wa.me/21658146177?text=" + encodeURIComponent(msg);
@@ -171,8 +176,9 @@ export default function LandingPage() {
               <div className="flex gap-1.5 border-b border-lp-border bg-lp-muted px-4 py-3">
                 <span className="size-3 rounded-full bg-lp-destructive/70" /><span className="size-3 rounded-full bg-lp-primary/70" /><span className="size-3 rounded-full bg-lp-green/70" />
               </div>
-              <img src={"/landing/app-factures.jpg"} alt="Liste des factures dans MHFac (données de démonstration)" width="1600" height="1000" fetchpriority="high" className="w-full" />
+              <DemoVideo src="/landing/mhfac-demo.mp4" poster="/landing/app-tableau-de-bord.jpg" alt="Parcours de l'application MHFac : tableau de bord, factures, paiements, stock et préparation de la retenue à la source (données de démonstration)" className="block w-full" />
             </div>
+            <p className="mt-3 text-center text-xs text-lp-ink-muted">Parcours réel de l'application, avec des données de démonstration fictives.</p>
             <div className="animate-lp-floaty absolute -left-6 top-1/3 hidden rounded-2xl bg-lp-card p-4 text-lp-fg shadow-lp-float md:block">
               <p className="text-xs font-semibold text-lp-muted-fg">Devis → facture</p>
               <p className="mt-1 text-lg font-extrabold">en un clic <span className="text-sm text-lp-primary">TVA et timbre inclus</span></p>
@@ -372,7 +378,7 @@ export default function LandingPage() {
       <footer className="border-t border-lp-border py-10">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-6 md:flex-row">
           <Logo />
-          <div className="flex flex-wrap items-center gap-5 text-sm text-lp-muted-fg"><Link className="hover:text-lp-primary" to="/login">Se connecter</Link><Link className="hover:text-lp-primary" to="/register">Créer mon entreprise</Link><span>© 2026 MH Digital Solution · Tunisie</span></div>
+          <div className="flex flex-wrap items-center gap-5 text-sm text-lp-muted-fg"><Link className="hover:text-lp-primary" to="/login">Se connecter</Link><Link className="hover:text-lp-primary" to="/register">Créer mon entreprise</Link><Link className="hover:text-lp-primary" to="/legal/cgu">Conditions</Link><Link className="hover:text-lp-primary" to="/legal/confidentialite">Confidentialité</Link><Link className="hover:text-lp-primary" to="/legal/mentions-legales">Mentions légales</Link><span>© 2026 MH Digital Solution · Tunisie</span></div>
         </div>
       </footer>
       <a href={DEMO} aria-label="Demander une démo sur WhatsApp" className="fixed bottom-5 right-5 z-50 inline-flex items-center gap-2 rounded-full bg-lp-brand px-5 py-3.5 font-bold text-white shadow-lp-glow transition hover:-translate-y-0.5">

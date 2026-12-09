@@ -12,6 +12,7 @@ import { checkSecondFactor } from './twofactor.service.js';
 import { notifyPlatformOwner } from '../subscription/payments.service.js';
 
 import { ensureSubscription } from '../../core/plan.js';
+import { TERMS_VERSION } from '../../config/legal.js';
 const DAY = 86_400_000;
 const addMs = (ms) => new Date(Date.now() + ms);
 
@@ -98,7 +99,7 @@ export async function registerCompany(input, ctx) {
   const out = await withTransaction(async (conn) => {
     const [c] = await conn.query('INSERT INTO companies (public_id, name, tax_id) VALUES (?,?,?)', [newPublicId(), input.companyName, input.taxId ?? null]);
     await conn.query('INSERT INTO company_settings (company_id, settings) VALUES (?, ?)', [c.insertId, '{}']);
-    const [u] = await conn.query('INSERT INTO users (public_id, email, password_hash, full_name) VALUES (?,?,?,?)', [newPublicId(), input.email, passwordHash, input.fullName]);
+    const [u] = await conn.query('INSERT INTO users (public_id, email, password_hash, full_name, terms_version, terms_accepted_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP())', [newPublicId(), input.email, passwordHash, input.fullName, TERMS_VERSION]);
     await conn.query('INSERT INTO company_members (company_id, user_id, role_id) VALUES (?,?,?)', [c.insertId, u.insertId, await roleId(conn, 'owner')]);
     await seedDefaultTaxRates(conn, c.insertId);
     await ensureSubscription(conn, c.insertId, planCode);
