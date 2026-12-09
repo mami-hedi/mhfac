@@ -1,4 +1,4 @@
-// Cloche de l'en-tête : compteur de non lues (rafraîchi chaque minute), 6 dernières, « tout marquer comme lu ».
+// Cloche de l'en-tête : compteur de non lues (rafraîchi toutes les 5 min, seulement si l'onglet est visible), 6 dernières, « tout marquer comme lu ».
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell } from 'lucide-react';
@@ -13,7 +13,7 @@ export default function NotificationBell() {
   useClickOutside(ref, () => setOpen(false), open);
   const load = useCallback(() => api.get('/notifications/summary').then((r) => { setData(r.data.data); setFailed(false); }).catch(() => setFailed(true)), []);
   useEffect(() => {
-    load(); const t = setInterval(load, 60_000);
+    load(); const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 300_000);
     const onVisible = () => { if (document.visibilityState === 'visible') load(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVisible); };

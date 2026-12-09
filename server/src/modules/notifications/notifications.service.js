@@ -120,8 +120,8 @@ export async function scanCompany(companyId, now = new Date(), conn = pool) {
   return created;
 }
 
-// Analyse à la demande, limitée à 1 passage / 5 min / entreprise (la cloche interroge toutes les minutes).
-const lastScan = new Map(); export const SCAN_INTERVAL_MS = 300_000;
+// Analyse à la demande, limitée à 1 passage / 15 min / entreprise (économie de Request Units TiDB ; le planificateur horaire complète).
+const lastScan = new Map(); export const SCAN_INTERVAL_MS = 900_000;
 export const resetScanThrottle = () => lastScan.clear();
 export async function scanCompanyThrottled(companyId, now = new Date()) {
   const t = lastScan.get(companyId); if (t && now.getTime() - t < SCAN_INTERVAL_MS) return 0;
