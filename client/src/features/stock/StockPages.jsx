@@ -66,7 +66,7 @@ export function InventoryPage() {
   useEffect(() => { load(); }, [load]);
   return (
     <>
-      <PageHeader title="Inventaire" subtitle="Quantités par article et par entrepôt, valorisées au coût moyen pondéré. Seuls les articles dont le suivi de stock est activé apparaissent." />
+      <PageHeader title="Inventaire" subtitle="Quantités par article et par entrepôt, valorisées au coût moyen pondéré. Seuls les articles dont le suivi de stock est activé apparaissent." actions={<div className="flex flex-wrap gap-2"><Link to="/stock/valuation" className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50">Valorisation</Link><Link to="/stock/reorder" className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50">À réapprovisionner</Link></div>} />
       <div className="mb-4"><Alert tone="success" onClose={() => setNotice('')}>{notice}</Alert></div>
       <Card>
         <ListFilters fields={fields} filters={filters} exportPath="/stock/levels/export" exportName="niveaux-stock.csv" onError={(t) => setState((st) => ({ ...st, exportError: t }))} />
@@ -324,12 +324,20 @@ export function CountViewPage() {
       <div className="mb-4"><Alert tone={notice.tone} onClose={() => setNotice({ tone: 'success', text: '' })}>{notice.text}</Alert></div>
       {draft && <Alert tone="info">Saisissez la quantité comptée ; laissez vide les articles que vous ne comptez pas (ils ne seront pas ajustés). L'écart est calculé à la validation sur le stock réel du moment.</Alert>}
       {doc.status === 'validated' && <Alert tone="info">Fiche validée : motif « {doc.reason} ». Les écarts sont dans le journal des mouvements. Elle ne peut plus être modifiée.</Alert>}
+      {doc.valuation && doc.lines.some((l) => l.differenceValue !== null) && (
+        <div className="mt-4 grid gap-3 sm:grid-cols-3" data-testid="count-valuation">
+          <div className="rounded-lg border border-slate-200 bg-white p-3"><p className="text-xs text-slate-500">Manquants{doc.valuation.estimated ? ' (estimation)' : ''}</p><p className="text-lg font-semibold tabular-nums text-red-700">{fmtMoney(doc.valuation.shortage)}</p></div>
+          <div className="rounded-lg border border-slate-200 bg-white p-3"><p className="text-xs text-slate-500">Surplus{doc.valuation.estimated ? ' (estimation)' : ''}</p><p className="text-lg font-semibold tabular-nums text-green-700">{fmtMoney(doc.valuation.surplus)}</p></div>
+          <div className="rounded-lg border border-slate-200 bg-white p-3"><p className="text-xs text-slate-500">Écart net{doc.valuation.estimated ? ' (estimation)' : ''}</p><p className="text-lg font-semibold tabular-nums">{fmtMoney(doc.valuation.net)}</p></div>
+          <p className="text-xs text-slate-500 sm:col-span-3">{doc.valuation.estimated ? 'Estimation au coût moyen pondéré du jour, d\'après le dernier comptage enregistré (cliquez sur « Enregistrer le comptage » pour actualiser). ' : 'Valeur réellement enregistrée à la validation (coût moyen pondéré). '}Les articles non comptés ne sont pas inclus.</p>
+        </div>)}
       <Card className="mt-4 min-w-0"><div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm">
-        <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Article</th><th className="px-4 py-3 text-right">{draft ? 'Stock actuel' : 'Théorique'}</th><th className="px-4 py-3 text-right">Compté</th><th className="px-4 py-3 text-right">Écart</th></tr></thead>
+        <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Article</th><th className="px-4 py-3 text-right">{draft ? 'Stock actuel' : 'Théorique'}</th><th className="px-4 py-3 text-right">Compté</th><th className="px-4 py-3 text-right">Écart</th><th className="px-4 py-3 text-right">Valeur de l'écart</th></tr></thead>
         <tbody className="divide-y divide-slate-100">{doc.lines.map((l) => { const d = diff(l); return (
           <tr key={l.id}><td className="px-4 py-3">{l.name} <span className="font-mono text-xs text-slate-500">{l.sku}</span></td><td className="px-4 py-3 text-right tabular-nums">{num(draft ? l.currentQuantity : l.expectedQuantity)}</td>
             <td className="px-4 py-3 text-right">{draft ? <input aria-label={`Quantité comptée ${l.name}`} inputMode="decimal" value={counts[l.productId] ?? ''} onChange={(e) => setCounts({ ...counts, [l.productId]: e.target.value })} className="w-28 rounded-md border border-slate-300 px-2 py-1 text-right tabular-nums" /> : <span className="tabular-nums">{l.countedQuantity === null ? '—' : num(l.countedQuantity)}</span>}</td>
-            <td className={`px-4 py-3 text-right tabular-nums font-medium ${d === null || d === 0 ? 'text-slate-400' : d < 0 ? 'text-red-700' : 'text-green-700'}`}>{d === null ? '—' : `${d > 0 ? '+' : ''}${num(d)}`}</td></tr>); })}</tbody></table></div></Card>
+            <td className={`px-4 py-3 text-right tabular-nums font-medium ${d === null || d === 0 ? 'text-slate-400' : d < 0 ? 'text-red-700' : 'text-green-700'}`}>{d === null ? '—' : `${d > 0 ? '+' : ''}${num(d)}`}</td>
+            <td className={`px-4 py-3 text-right tabular-nums ${l.differenceValue === null || Number(l.differenceValue) === 0 ? 'text-slate-400' : Number(l.differenceValue) < 0 ? 'text-red-700' : 'text-green-700'}`}>{l.differenceValue === null ? '—' : fmtMoney(l.differenceValue, '')}</td></tr>); })}</tbody></table></div></Card>
       {modal === 'validate' && (
         <Modal title="Valider l'inventaire" onClose={() => setModal(null)}>
           <p className="mb-3 text-sm text-slate-600">Les écarts seront enregistrés comme mouvements d'inventaire. Cette action est définitive.</p>

@@ -100,8 +100,9 @@ export const GUIDES = [
       ], links: [{ label: 'Entrepôts', path: '/stock/warehouses' }, { label: 'Bons de transfert', path: '/stock/transfers' }] },
       { title: 'Inventaire physique, alertes, valorisation', blocks: [
         { steps: ['Créez une fiche d\'inventaire pour un dépôt.', 'Saisissez les quantités comptées.', 'Validez : les écarts génèrent des mouvements de régularisation tracés.'] },
-        { p: 'Définissez un stock minimum par article pour recevoir des alertes, et consultez les propositions de réapprovisionnement. La valeur financière du stock s\'affiche dans Inventaire (méthode du coût moyen pondéré). Numéros de série, lots, dates de péremption et produits composés (kits) sont gérés sur la fiche article.' },
-      ], links: [{ label: 'Fiches d\'inventaire', path: '/stock/sheets' }, { label: 'Articles', path: '/products' }] },
+        { p: 'Définissez un stock minimum (seuil d\'alerte) par article pour être alerté. Le menu « À réapprovisionner » liste les articles sous leur seuil et prépare un brouillon de commande fournisseur (rien n\'est envoyé tant que vous ne confirmez pas). « Valorisation du stock » donne la valeur de votre stock au coût moyen pondéré, par entrepôt et par catégorie. Sur une fiche d\'inventaire, la valeur des écarts (manquants et surplus) est affichée.' },
+        { warn: 'Numéros de série, lots, dates de péremption et produits composés (kits) ne sont pas gérés pour le moment.' },
+      ], links: [{ label: 'Fiches d\'inventaire', path: '/stock/sheets' }, { label: 'Valorisation du stock', path: '/stock/valuation' }, { label: 'À réapprovisionner', path: '/stock/reorder' }, { label: 'Articles', path: '/products' }] },
     ],
   },
   {

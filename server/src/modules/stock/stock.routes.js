@@ -19,6 +19,7 @@ import { iso, qtyAny, costField, opt } from './schemas.js';
 import { stockCheck } from '../sales/invoice-logistics.js';
 import vouchers from './vouchers.routes.js';
 import counts from './counts.routes.js';
+import reports from './reports.routes.js';
 
 const router = Router();
 router.use(authenticate);
@@ -190,5 +191,6 @@ router.use('/entries', vouchers('entry'));
 router.use('/withdrawals', vouchers('withdrawal'));
 router.use('/transfers', vouchers('transfer'));
 router.use('/counts', counts);
+router.use(reports);
 
 export default router;

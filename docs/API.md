@@ -427,6 +427,8 @@
 | POST | `/stock/warehouses/:id/restore` | Jeton utilisateur | `stock.write` | — |
 | GET | `/stock/levels/export` | Jeton utilisateur | `stock.read` | — |
 | GET | `/stock/levels` | Jeton utilisateur | `stock.read` | — |
+| GET | `/stock/valuation` | Jeton utilisateur | `stock.read` | — |
+| GET | `/stock/reorder` | Jeton utilisateur | `stock.read` | — |
 | GET | `/stock/movements` | Jeton utilisateur | `stock.read` | — |
 | GET | `/stock/movements/export` | Jeton utilisateur | `stock.read` | — |
 | POST | `/stock/adjustments` | Jeton utilisateur | `stock.validate` | — |

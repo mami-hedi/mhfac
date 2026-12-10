@@ -35,6 +35,8 @@ const DocViewPage = lazy(() => import('./features/sales/DocViewPage.jsx'));
 const DeliveryListPage = lazy(() => import('./features/sales/DeliveryPages.jsx').then((m) => ({ default: m.DeliveryListPage })));
 const DeliveryViewPage = lazy(() => import('./features/sales/DeliveryPages.jsx').then((m) => ({ default: m.DeliveryViewPage })));
 const RecurringPage = lazy(() => import('./features/sales/RecurringPage.jsx'));
+const ValuationPage = lazy(() => import('./features/stock/StockReports.jsx').then((m) => ({ default: m.ValuationPage })));
+const ReorderPage = lazy(() => import('./features/stock/StockReports.jsx').then((m) => ({ default: m.ReorderPage })));
 const CountListPage = lazy(() => import('./features/stock/StockPages.jsx').then((m) => ({ default: m.CountListPage })));
 const CountViewPage = lazy(() => import('./features/stock/StockPages.jsx').then((m) => ({ default: m.CountViewPage })));
 const InventoryPage = lazy(() => import('./features/stock/StockPages.jsx').then((m) => ({ default: m.InventoryPage })));
@@ -130,6 +132,8 @@ export default function App() {
           <Route path="/sales/quotes/:id/edit" element={<RequirePermission perm="quote.write"><DocEditorPage key="quote-DocEditorPage" kind="quote" /></RequirePermission>} />
           <Route path="/sales/quotes/:id" element={<RequirePermission perm="quote.read"><DocViewPage key="quote-DocViewPage" kind="quote" /></RequirePermission>} />
           <Route path="/stock/inventory" element={<RequirePermission perm="stock.read"><InventoryPage /></RequirePermission>} />
+          <Route path="/stock/valuation" element={<RequirePermission perm="stock.read"><ValuationPage /></RequirePermission>} />
+          <Route path="/stock/reorder" element={<RequirePermission perm="stock.read"><ReorderPage /></RequirePermission>} />
           <Route path="/stock/movements" element={<RequirePermission perm="stock.read"><MovementsPage /></RequirePermission>} />
           <Route path="/stock/warehouses" element={<RequirePermission perm="stock.read"><WarehousesPage /></RequirePermission>} />
           <Route path="/stock/sheets" element={<RequirePermission perm="stock.read"><CountListPage /></RequirePermission>} />

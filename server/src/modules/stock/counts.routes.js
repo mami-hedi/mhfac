@@ -13,7 +13,7 @@ import { nextDocNumber } from '../../core/numbering.js';
 import { fromScaled } from '../../core/calc.js';
 import { listQuerySchema, escapeLike } from '../../core/list.js';
 import { history, idParam, todayTunis } from '../sales/common.js';
-import { ensureDefaultWarehouse, findWarehouse, moveStock, signedScaled } from './stock.service.js';
+import { ensureDefaultWarehouse, findWarehouse, moveStock, signedScaled, lineCost } from './stock.service.js';
 import { iso, opt, qtyAny } from './schemas.js';
 
 const router = Router();
@@ -25,11 +25,28 @@ async function find(conn, companyId, publicId, forUpdate = false) {
 }
 async function dto(conn, companyId, publicId) {
   const c = await find(conn, companyId, publicId);
-  const [lines] = await conn.query(`SELECT l.*, p.public_id AS product_pid, p.name, p.sku, p.unit, COALESCE(lv.quantity, 0) AS current_qty FROM stock_count_lines l JOIN products p ON p.id = l.product_id
-    LEFT JOIN stock_levels lv ON lv.product_id = l.product_id AND lv.warehouse_id = ? WHERE l.count_id = ? ORDER BY p.name`, [c.warehouse_id, c.id]);
+  const [lines] = await conn.query(`SELECT l.*, p.public_id AS product_pid, p.name, p.sku, p.unit, COALESCE(lv.quantity, 0) AS current_qty, COALESCE(ps.avg_cost, 0) AS avg_cost FROM stock_count_lines l JOIN products p ON p.id = l.product_id
+    LEFT JOIN stock_levels lv ON lv.product_id = l.product_id AND lv.warehouse_id = ? LEFT JOIN product_stock ps ON ps.product_id = l.product_id WHERE l.count_id = ? ORDER BY p.name`, [c.warehouse_id, c.id]);
+  // Fiche validée : valeur réellement enregistrée (mouvements d'inventaire) ; brouillon : estimation au coût moyen du jour.
+  const applied = new Map();
+  if (c.status === 'validated') {
+    const [mv] = await conn.query("SELECT source_line_id, quantity, unit_cost, total_cost FROM stock_movements WHERE company_id = ? AND source_type = 'stock_count' AND source_id = ?", [companyId, c.public_id]);
+    for (const m of mv) applied.set(Number(m.source_line_id), m);
+  }
+  let shortage = 0n; let surplus = 0n;
+  const out = lines.map((l) => {
+    const diff = l.counted_quantity === null ? null : signedScaled(l.counted_quantity, 4) - signedScaled(c.status === 'draft' ? l.current_qty : l.expected_quantity, 4);
+    let unitCost = l.avg_cost; let value = null; let appliedQty = null;
+    if (c.status === 'validated') {
+      const m = applied.get(Number(l.id));
+      if (m) { unitCost = m.unit_cost; value = signedScaled(m.total_cost, 3); appliedQty = m.quantity; } else if (l.counted_quantity !== null) { value = 0n; appliedQty = '0.0000'; }
+    } else if (diff !== null) value = lineCost(diff, signedScaled(l.avg_cost, 4));
+    if (value !== null) { if (value < 0n) shortage += value; else surplus += value; }
+    return { id: l.id, productId: l.product_pid, name: l.name, sku: l.sku, unit: l.unit, expectedQuantity: l.expected_quantity, countedQuantity: l.counted_quantity, currentQuantity: c.status === 'draft' ? l.current_qty : null,
+      difference: diff === null ? null : fromScaled(diff, 4), unitCost, differenceValue: value === null ? null : fromScaled(value, 3), appliedQuantity: appliedQty };
+  });
   return { id: c.public_id, number: c.number, status: c.status, date: c.date_s, warehouse: { id: c.wh_pid, name: c.wh_name }, reason: c.reason, notes: c.notes, cancelReason: c.cancel_reason, createdAt: c.created_at,
-    lines: lines.map((l) => ({ id: l.id, productId: l.product_pid, name: l.name, sku: l.sku, unit: l.unit, expectedQuantity: l.expected_quantity, countedQuantity: l.counted_quantity, currentQuantity: c.status === 'draft' ? l.current_qty : null,
-      difference: l.counted_quantity === null ? null : fromScaled(signedScaled(l.counted_quantity, 4) - signedScaled(c.status === 'draft' ? l.current_qty : l.expected_quantity, 4), 4) })) };
+    valuation: { shortage: fromScaled(shortage, 3), surplus: fromScaled(surplus, 3), net: fromScaled(shortage + surplus, 3), estimated: c.status !== 'validated', method: 'Coût moyen pondéré' }, lines: out };
 }
 
 router.get('/', requirePermission('stock.read'), validate({ query: listQuerySchema.omit({ status: true }).extend({ status: z.enum(['draft', 'validated', 'cancelled']).optional() }) }), asyncHandler(async (req, res) => {

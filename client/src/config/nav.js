@@ -54,6 +54,8 @@ export const NAV = [
     { label: 'Articles', path: '/products', icon: Tag, perm: 'product.read', built: true },
     { label: 'Stock', icon: Boxes, children: [
       { label: 'Inventaire', path: '/stock/inventory', perm: 'stock.read', built: true },
+      { label: 'Valorisation du stock', path: '/stock/valuation', perm: 'stock.read', built: true },
+      { label: 'À réapprovisionner', path: '/stock/reorder', perm: 'stock.read', built: true },
       { label: 'Mouvements de stock', path: '/stock/movements', perm: 'stock.read', built: true },
       { label: "Bons d'entrée", path: '/stock/entries', perm: 'stock.read', built: true },
       { label: 'Bons de prélèvement', path: '/stock/withdrawals', perm: 'stock.read', built: true },
