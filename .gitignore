@@ -20,7 +20,6 @@ npm-debug.log*
 uploads/
 server/uploads/
 *.zip
-*.sql.gz
 *.bak
 
 # Schémas officiels TEJ : versionnés (publics, nécessaires aux tests), voir server/schemas/tej/LISEZMOI.txt
@@ -36,3 +35,6 @@ backups/
 **/backups/
 *.sql
 *.sql.gz
+
+# EXCEPTION (doit rester en dernier) : les migrations SQL sont du code, elles doivent être versionnées
+!server/migrations/*.sql
