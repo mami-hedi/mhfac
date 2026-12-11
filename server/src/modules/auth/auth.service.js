@@ -9,6 +9,7 @@ import { DUMMY_HASH, hashPassword, passwordSchema, verifyPassword } from '../../
 import { randomToken, sha256, signAccessToken } from '../../core/tokens.js';
 import { HttpError } from '../../utils/httpError.js';
 import { checkSecondFactor } from './twofactor.service.js';
+import { isTrustedDevice, issueCode, maskEmail, otpApplies, revokeTrustedDevices, trustDevice, verifyCode } from './login-otp.service.js';
 import { notifyPlatformOwner } from '../subscription/payments.service.js';
 
 import { ensureSubscription } from '../../core/plan.js';
@@ -125,7 +126,7 @@ export async function registerCompany(input, ctx) {
   return out.session;
 }
 
-export async function login({ email, password, companyId, totpCode }, ctx) {
+export async function login({ email, password, companyId, totpCode, emailCode, trustDevice: wantTrust }, ctx) {
   const [[user]] = await pool.query('SELECT * FROM users WHERE email = ?', [email]);
   if (!user) {
     await verifyPassword(password, DUMMY_HASH); // meme duree de reponse qu'un vrai compte
@@ -159,6 +160,24 @@ export async function login({ email, password, companyId, totpCode }, ctx) {
     }
   }
 
+  // Code par e-mail (si activé) : demandé quand l'appareil n'est pas déjà reconnu. Mot de passe correct mais code absent → on envoie le code (sans compter d'échec) ;
+  // code faux → compte comme un échec (verrouillage), comme pour la 2FA par application.
+  let newDeviceToken = null;
+  if (otpApplies(user) && !(await isTrustedDevice(user.id, ctx.deviceToken))) {
+    if (!emailCode) {
+      const r = await issueCode(user, ctx);
+      if (r.sent) await audit(null, { userId: user.id, action: 'auth.otp_sent', ip: ctx.ip });
+      throw new HttpError(401, 'EMAIL_OTP_REQUIRED', `Un code de connexion a été envoyé à ${maskEmail(user.email)}`, { email: maskEmail(user.email), retryAfter: r.retryAfter, sent: r.sent });
+    }
+    if (!(await verifyCode(user.id, emailCode))) {
+      const failures = user.failed_login_count + 1; const lock = failures >= env.LOGIN_MAX_FAILURES;
+      await pool.query('UPDATE users SET failed_login_count = ?, locked_until = ? WHERE id = ?', [lock ? 0 : failures, lock ? addMs(env.LOGIN_LOCK_MINUTES * 60_000) : null, user.id]);
+      await audit(null, { userId: user.id, action: lock ? 'auth.account_locked' : 'auth.otp_failed', ip: ctx.ip });
+      throw new HttpError(401, 'INVALID_EMAIL_OTP', 'Code incorrect ou expiré');
+    }
+    if (wantTrust) { newDeviceToken = await trustDevice(user.id, ctx); await audit(null, { userId: user.id, action: 'auth.device_trusted', ip: ctx.ip }); }
+  }
+
   const [companies] = await pool.query(
     `SELECT c.* FROM company_members cm JOIN companies c ON c.id = cm.company_id
       WHERE cm.user_id = ? AND cm.status = 'active' AND c.status = 'active' ORDER BY cm.created_at`,
@@ -170,7 +189,8 @@ export async function login({ email, password, companyId, totpCode }, ctx) {
   return withTransaction(async (conn) => {
     await conn.query('UPDATE users SET failed_login_count = 0, locked_until = NULL, last_login_at = ? WHERE id = ?', [new Date(), user.id]);
     await audit(conn, { companyId: company.id, userId: user.id, action: 'auth.login', ip: ctx.ip });
-    return buildSession(conn, user, company, ctx);
+    const session = await buildSession(conn, user, company, ctx);
+    return newDeviceToken ? { ...session, deviceToken: newDeviceToken } : session;
   });
 }
 
@@ -287,6 +307,7 @@ export async function resetPassword({ token, password }, ctx) {
     await conn.query('UPDATE email_tokens SET used_at = ? WHERE id = ?', [new Date(), t.id]);
     await conn.query('UPDATE users SET password_hash = ?, failed_login_count = 0, locked_until = NULL WHERE id = ?', [hash, t.user_id]);
     await conn.query('UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [new Date(), t.user_id]);
+    await revokeTrustedDevices(conn, t.user_id);
     await audit(conn, { userId: t.user_id, action: 'auth.password_reset', ip: ctx.ip });
   });
 }
@@ -310,6 +331,7 @@ export async function changePassword(auth, { currentPassword, newPassword }, ctx
   await withTransaction(async (conn) => {
     await conn.query('UPDATE users SET password_hash = ? WHERE id = ?', [hash, user.id]);
     await conn.query('UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [new Date(), user.id]);
+    await revokeTrustedDevices(conn, user.id);
     await audit(conn, { companyId: auth.companyId, userId: user.id, action: 'auth.password_changed', ip: ctx.ip });
   });
 }

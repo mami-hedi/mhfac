@@ -16,12 +16,16 @@ const cookieOpts = {
   path: '/api/v1/auth', // le cookie n'est envoye qu'aux routes d'auth
   maxAge: env.JWT_REFRESH_TTL_DAYS * 86_400_000,
 };
-const ctxOf = (req) => ({ ip: req.ip, userAgent: req.get('user-agent') });
+// Cookie « appareil de confiance » : même portée et mêmes protections que le cookie de session, durée de 30 jours.
+const DEVICE_COOKIE = 'mhfac_td';
+const deviceCookieOpts = { httpOnly: true, secure: env.isProd, sameSite: 'strict', path: '/api/v1/auth', maxAge: 30 * 86_400_000 };
+const ctxOf = (req) => ({ ip: req.ip, userAgent: req.get('user-agent'), deviceToken: req.cookies?.[DEVICE_COOKIE] });
 
 // Reponse de session : jeton d'acces dans le corps, jeton de rafraichissement en cookie httpOnly.
 function sendSession(res, status, session) {
-  const { refreshToken, ...data } = session;
+  const { refreshToken, deviceToken, ...data } = session;
   res.cookie(COOKIE, refreshToken, cookieOpts);
+  if (deviceToken) res.cookie(DEVICE_COOKIE, deviceToken, deviceCookieOpts);
   res.status(status).json({ data });
 }
 

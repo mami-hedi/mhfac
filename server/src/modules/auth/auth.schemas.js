@@ -12,7 +12,7 @@ export const registerSchema = z.object({
   planCode: z.string().trim().regex(/^[a-z0-9_]{2,50}$/).optional(), // offre choisie à l'inscription (essai gratuit sur cette offre)
   acceptTerms: z.literal(true, { errorMap: () => ({ message: "Vous devez accepter les conditions générales d'utilisation et la politique de confidentialité" }) }),
 });
-export const loginSchema = z.object({ email, password: z.string().min(1).max(128), companyId: z.string().uuid().optional(), totpCode: z.string().trim().min(6).max(20).optional() });
+export const loginSchema = z.object({ email, password: z.string().min(1).max(128), companyId: z.string().uuid().optional(), totpCode: z.string().trim().min(6).max(20).optional(), emailCode: z.string().trim().min(6).max(12).optional(), trustDevice: z.boolean().optional() });
 export const emailOnlySchema = z.object({ email });
 export const resetSchema = z.object({ token: z.string().min(20).max(200), password: passwordSchema });
 export const tokenSchema = z.object({ token: z.string().min(20).max(200) });

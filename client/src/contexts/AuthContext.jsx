@@ -30,8 +30,8 @@ export function AuthProvider({ children }) {
     ...state,
     can: (p) => state.permissions.has(p),
     reload: loadMe,
-    async login({ email, password, companyId, totpCode }) {
-      const r = await api.post('/auth/login', { email, password, companyId, ...(totpCode ? { totpCode } : {}) });
+    async login({ email, password, companyId, totpCode, emailCode, trustDevice }) {
+      const r = await api.post('/auth/login', { email, password, companyId, ...(totpCode ? { totpCode } : {}), ...(emailCode ? { emailCode, trustDevice: !!trustDevice } : {}) });
       await applySession(r.data.data);
     },
     async register(payload) {
