@@ -9,16 +9,16 @@ const schema = z.object({
   supplier: z.object({ name: str(190), taxId: str(40), address: str(500), email: str(190), phone: str(40) }).partial().catch({}),
   documentNumber: str(60), issueDate: date, dueDate: date,
   currency: z.preprocess((v) => (typeof v === 'string' && /^[A-Za-z]{3}$/.test(v.trim()) ? v.trim().toUpperCase() : null), z.string().nullable()),
-  lines: z.array(z.object({ description: str(500), quantity: num, unitPriceExclTax: num, discountPct: num, taxRatePct: num, printedTotal: num, consistent: z.boolean().catch(true) })).max(200).catch([]),
-  totals: z.object({ totalExclTax: num, totalTax: num, totalInclTax: num, stampDuty: num, withholdingAmount: num }).partial().catch({}),
-  notes: str(3000), unreadLines: z.array(z.string().max(200)).max(30).catch([]), rawText: str(15000),
+  lines: z.array(z.object({ description: str(500), quantity: num, unitPriceExclTax: num, discountPct: num, taxRatePct: num, printedTotal: num, consistent: z.boolean().catch(true), reference: str(60) })).max(200).catch([]),
+  totals: z.object({ totalExclTax: num, totalTax: num, totalInclTax: num, stampDuty: num, withholdingAmount: num, globalDiscount: num }).partial().catch({}),
+  notes: str(3000), references: z.object({ order: str(40), delivery: str(40) }).partial().catch({}), unreadLines: z.array(z.string().max(200)).max(30).catch([]), rawText: str(15000),
   warnings: z.array(z.string().max(200)).max(20).catch([]),
 }).partial();
 
 export function normalize(raw) {
   const p = schema.parse(raw && typeof raw === 'object' ? raw : {});
-  const lines = (p.lines ?? []).filter((l) => l.description).map((l) => ({ description: l.description, quantity: l.quantity != null && l.quantity > 0 ? l.quantity : null, unitPriceExclTax: l.unitPriceExclTax != null && l.unitPriceExclTax >= 0 ? l.unitPriceExclTax : null,
-    discountPct: l.discountPct != null && l.discountPct >= 0 && l.discountPct <= 100 ? l.discountPct : 0, taxRatePct: l.taxRatePct != null && l.taxRatePct >= 0 && l.taxRatePct <= 100 ? l.taxRatePct : null, printedTotal: l.printedTotal ?? null, consistent: l.consistent !== false }));
+  const lines = (p.lines ?? []).filter((l) => l.description).map((l) => ({ description: l.description.replace(/^[a-zà-ÿ]{1,2}\s+(?=[A-ZÀ-Ý][a-zà-ÿ])/, ''), quantity: l.quantity != null && l.quantity > 0 ? l.quantity : null, unitPriceExclTax: l.unitPriceExclTax != null && l.unitPriceExclTax >= 0 ? l.unitPriceExclTax : null,
+    discountPct: l.discountPct != null && l.discountPct >= 0 && l.discountPct <= 100 ? l.discountPct : 0, taxRatePct: l.taxRatePct != null && l.taxRatePct >= 0 && l.taxRatePct <= 100 ? l.taxRatePct : null, printedTotal: l.printedTotal ?? null, consistent: l.consistent !== false, reference: l.reference ?? null }));
   const warnings = [...(p.warnings ?? [])];
   if (!p.documentNumber) warnings.push('N° de facture non lu');
   if (!p.issueDate) warnings.push('Date de facture non lue');
@@ -30,10 +30,12 @@ export function normalize(raw) {
   const printedHt = p.totals?.totalExclTax;
   if (lines.length && printedHt != null) {
     const sum = lines.reduce((a, l) => a + (l.printedTotal ?? (l.quantity ?? 0) * (l.unitPriceExclTax ?? 0) * (1 - (l.discountPct ?? 0) / 100)), 0);
-    if (Math.abs(sum - printedHt) > 0.011 * lines.length + 0.011) warnings.push(`Somme des lignes lues ${sum.toFixed(3)} ≠ total HT du document ${printedHt.toFixed(3)} (écart ${(printedHt - sum).toFixed(3)}) : un article manque ou une quantité/un prix est faux`);
+    const gd = p.totals?.globalDiscount ?? 0; const gap = printedHt - (sum - gd);
+    if (gd > 0) warnings.push(`Remise globale de ${gd.toFixed(3)} sur le document : le brouillon n'a pas de remise globale, répartissez-la sur les lignes (total HT net du document : ${printedHt.toFixed(3)})`);
+    if (Math.abs(gap) > 0.011 * lines.length + 0.011) warnings.push(`Somme des lignes lues ${sum.toFixed(3)}${gd > 0 ? ` − remise globale ${gd.toFixed(3)}` : ''} ≠ total HT du document ${printedHt.toFixed(3)} (écart ${gap.toFixed(3)}) : un article manque ou une quantité/un prix est faux`);
   }
   if (lines.some((l) => l.taxRatePct == null)) warnings.push('Taux de TVA non lu sur certaines lignes');
-  return { documentType: p.documentType ?? 'unknown', supplier: p.supplier ?? {}, documentNumber: p.documentNumber ?? null, issueDate: p.issueDate ?? null, dueDate: p.dueDate ?? null, currency: p.currency ?? null, lines, totals: p.totals ?? {}, unreadLines: p.unreadLines ?? [], rawText: p.rawText ?? null, notes: p.notes ?? null, warnings };
+  return { documentType: p.documentType ?? 'unknown', supplier: p.supplier ?? {}, documentNumber: p.documentNumber ?? null, issueDate: p.issueDate ?? null, dueDate: p.dueDate ?? null, currency: p.currency ?? null, lines, totals: p.totals ?? {}, references: p.references ?? {}, unreadLines: p.unreadLines ?? [], rawText: p.rawText ?? null, notes: p.notes ?? null, warnings };
 }
 
 const key = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/gi, '').toUpperCase();

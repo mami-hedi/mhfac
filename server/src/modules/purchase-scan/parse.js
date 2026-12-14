@@ -32,8 +32,17 @@ const NOT_NAME = /facture|devis|\bavoir\b|bon\s+de|^date|\bpage\b|^t[ée]l|\bfax
 // Fin du tableau : une vraie ligne de total (avec un montant). Une suite d'en-tête coupée par l'OCR (« TVA  Total HT » sans montant) n'en est pas une.
 const TOTAL_LINE = /^(?:sous[- ])?total\b|^montant\s*(?:total\s*)?h\.?t|^net\s*h\.?t|^base\s*h\.?t/i;
 
-export function parseInvoiceText(text) {
-  const lines = String(text).split(/\r?\n/).map((l) => l.replace(/[ \t ]+/g, ' ').trim()).filter(Boolean);
+const KEEP_SHORT = /^(?:ht|dt|tt|tn|n°|no|de|du|le|la|à|a|en|et|au|mf|m\.f\.?|tva|tél|tel|ttc|rc|id|ref|réf|bl|bc|fa|qt|qté|pu|ex|nb|cp)$/i;
+// Jetons parasites de 1-2 caractères en début de ligne (bordure du tableau lue « E », « NE y », « : », « É- ») : retirés pour que « TVA (19%) » ou « EL-04512 … » soient reconnus.
+const stripLeadJunk = (l) => {
+  const toks = l.split(' '); let k = 0;
+  while (k < 4 && k < toks.length - 1 && /^[^\s\d°]{1,2}[-;:|\]]?$/.test(toks[k]) && !KEEP_SHORT.test(toks[k].replace(/[-;:|\]]$/, ''))) k += 1;
+  return k > 0 && (toks[k] ?? '').length >= 3 ? toks.slice(k).join(' ') : l;
+};
+
+export function parseInvoiceText(text, opts = {}) {
+  // « 125, 538 » (espace parasite de l'OCR après la virgule) → « 125,538 »
+  const lines = String(text).split(/\r?\n/).map((l) => stripLeadJunk(l.replace(/[ \t\u00a0]+/g, ' ').replace(/(\d[,.]) (\d{3})(?!\d)/g, '$1$2').trim())).filter(Boolean);
   const rawLines = String(text).split(/\r?\n/).map((l) => l.replace(/[\t ]+$/g, '').replace(/^[\t ]+/, '')).filter(Boolean); // grands espaces conservés : ils séparent les colonnes d'une même ligne
   const all = lines.join('\n'); const hints = [];
 
@@ -60,7 +69,11 @@ export function parseInvoiceText(text) {
   if (dueDate && issueDate && dueDate < issueDate) dueDate = null;
 
   // fournisseur
-  const mf = all.match(/(?:\bM\.?F\.?|matricule(?:\s+fiscal[e]?)?|\bTVA\s*n[°o]?)\s*:?\s*(\d{6,8})\s*[/\- ]?\s*([A-Z])\b/i);
+  const own = String(opts.ownTaxId ?? '').replace(/\D/g, '').slice(0, 8);
+  const MF_RE = /(?:\bM\.?F\.?|matricule(?:\s+fiscal[e]?)?|\bTVA\s*n[°o]?)\s*:?\s*(\d{6,8})\s*[/\- ]?\s*([A-Z])\b/gi;
+  let mf = null; let buyerMf = false;
+  lines.forEach((l, i) => { for (const m of l.matchAll(MF_RE)) { const inBuyerBlock = lines.slice(Math.max(0, i - 4), i + 1).some((x) => /destinataire|\bclient\b|factur[ée]e?\s*[àa]|adress[ée]e?\s*[àa]|livr[ée]e?\s*[àa]/i.test(x)); if ((own && m[1].startsWith(own)) || inBuyerBlock) { buyerMf = true; continue; } mf ??= m; } });
+  if (buyerMf && !mf) hints.push('Matricule fiscal du fournisseur non lu (seul celui du client apparaît) : saisissez-le');
   const taxId = mf ? `${mf[1]}/${mf[2].toUpperCase()}` : null;
   if (mf && mf[1].length !== 7) hints.push('Matricule fiscal : longueur inhabituelle (7 chiffres attendus), vérifiez-le');
   const email = all.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/)?.[0] ?? null;
@@ -74,20 +87,24 @@ export function parseInvoiceText(text) {
   // totaux
   const totals = {}; let rateFromFooter = null; const footerStart = lines.findIndex((l) => TOTAL_LINE.test(l) && amountsIn(l).length > 0);
   lines.forEach((l, i) => {
-    const TTC_L = /total\s*t\.?t\.?c|net\s*[àa]\s*payer|montant\s*t\.?t\.?c|total\s*g[ée]n[ée]ral|total\s*[àa]\s*payer/i; const HT_L = /(?:total|montant|net|base)\s*(?:h\.?t|hors\s*tva|hors\s*taxe)/i; const TIMBRE_L = /timbre(?:\s+fiscal)?/i;
+    const TTC_L = /total\s*t\.?t\.?c|(?:^|[^A-Za-z])t\.?t\.?c\s*:|net\s*[àa]\s*payer|montant\s*t\.?t\.?c|total\s*g[ée]n[ée]ral|total\s*[àa]\s*payer/i; const HT_L = /(?:total|montant|net|base)\s*(?:h\.?t|hors\s*tva|hors\s*taxe)/i; const TIMBRE_L = /timbre(?:\s+fiscal)?/i;
     if (TTC_L.test(l)) { const v = amountAfter(l, TTC_L); if (v != null) totals.totalInclTax = v; }
     else if (HT_L.test(l)) { const v = amountAfter(l, HT_L); if (v != null && totals.totalExclTax == null) totals.totalExclTax = v; }
+    else if (/remise\s*(?:globale|g[ée]n[ée]rale)/i.test(l)) { const v = lastAmount(l); if (v != null) totals.globalDiscount = Math.abs(v); }
     else if (TIMBRE_L.test(l)) { const v = amountAfter(l, TIMBRE_L); if (v != null) totals.stampDuty = v; }
     else if (/retenue\s*(?:[àa]\s*la\s*source)?|\bR\.?S\.?\b\s*\d/i.test(l) && i > footerStart - 1) { const v = lastAmount(l); if (v != null) totals.withholdingAmount = v; }
     else if (/^(?:total\s*)?t\.?v\.?a\b/i.test(l)) { const v = lastAmount(l); const r = l.match(/(\d{1,2}(?:[.,]\d+)?)\s*%/); if (v != null) totals.totalTax = (totals.totalTax ?? 0) + v; if (r) rateFromFooter = rateFromFooter == null || rateFromFooter === toNumber(r[1]) ? toNumber(r[1]) : 'multi'; }
   });
   if (totals.totalTax != null) totals.totalTax = Math.round(totals.totalTax * 1000) / 1000;
 
+  const references = { order: all.match(/commande\s*(?:client|fournisseur)?\s*(?:n[°o]\.?)?\s*:?\s*([A-Z]{1,4}[-/]?\d[A-Z0-9\-/]{1,18})/i)?.[1] ?? null, delivery: all.match(/bon\s+de\s+livraison\s*(?:n[°o]\.?)?\s*:?\s*([A-Z]{1,4}[-/]?\d[A-Z0-9\-/]{1,18})/i)?.[1] ?? null };
   // lignes : entre l'en-tête du tableau et les totaux
   // Ticket / ligne sur deux niveaux : « Désignation » puis « 5 x 1,850  9,250 » → une seule ligne.
   const joinTwoLevel = (arr) => arr.reduce((acc, l) => { if (acc.length && /^\d[\d.,]*\s*[x×*]\s*\d/i.test(l) && !/^\d[\d.,]*\s*[x×*]\s*\d/i.test(acc[acc.length - 1]) && /[A-Za-zÀ-ÿ]{3}/.test(acc[acc.length - 1])) acc[acc.length - 1] += ' ' + l.replace(/\s[x×*]\s/i, ' '); else acc.push(l); return acc; }, []);
-  const hdr = lines.findIndex((l) => /d[ée]signation|description|libell[ée]|article|produit/i.test(l) && /(qt[ée]|quantit|prix|p\.?u|montant|total)/i.test(l));
-  const end = lines.findIndex((l, i) => i > hdr && ((TOTAL_LINE.test(l) && amountsIn(l).length > 0) || /^base\s*h\.?t\b.*\btaux\b/i.test(l)));
+  const DESIG = /d[ée]signation|description|libell[ée]|article|produit/i; const COLS = /(qt[ée]|quantit|prix|p\.?u|montant|total)/i;
+  let hdr = lines.findIndex((l) => DESIG.test(l) && COLS.test(l));
+  if (hdr < 0) { const i = lines.findIndex((l, k) => DESIG.test(l) && (COLS.test(lines[k - 1] ?? '') || COLS.test(lines[k + 1] ?? '')) && !/:/.test(l)); if (i >= 0) hdr = COLS.test(lines[i + 1] ?? '') ? i + 1 : i; } // « Prix Unitaire  Montant HT » et « Réf.  Désignation » sur deux lignes
+  const end = lines.findIndex((l, i) => i > hdr && hdr >= 0 && ((TOTAL_LINE.test(l) && amountsIn(l).length > 0) || /^base\s*h\.?t\b.*\btaux\b/i.test(l)));
   const hdrText = hdr >= 0 ? lines[hdr] : '';
   let body = hdr >= 0 ? lines.slice(hdr + 1, end > hdr ? end : undefined) : [];
   if (hdr < 0) { // en-tête du tableau non reconnu : on prend les lignes « texte + au moins 2 montants » situées avant les totaux
@@ -123,7 +140,7 @@ export function parseInvoiceText(text) {
     if (nums.length >= 4 && nums[2] >= 0 && nums[2] <= 100 && close(nums[0] * nums[1] * (1 - nums[2] / 100))) { [qty, unit, disc] = nums; }
     else if (nums.length >= 3) { [qty, unit] = nums.length === 3 ? nums : nums.slice(nums.length - 3); if (Math.abs(qty * unit - tot) > Math.max(0.011, tot * 0.2)) unit = nums[nums.length - 2]; }
     else if (nums.length === 2) { unit = nums[0]; const q = unit ? tot / unit : null; qty = q && Number.isFinite(q) && Math.abs(q * 2 - Math.round(q * 2)) < 1e-6 && q > 0 ? q : null; }
-    else { unit = tot; qty = 1; }
+    else { if (!(tot > 0)) return null; unit = tot; qty = 1; }
     let tax = null;
     if (pcts.length >= 2) { if (!disc) disc = pcts[pcts.length - 2]; tax = pcts[pcts.length - 1]; }
     else if (pcts.length === 1) { if (!disc && qty != null && unit != null && qty * unit > 0 && !close(qty * unit) && close(qty * unit * (1 - pcts[0] / 100))) disc = pcts[0]; else tax = pcts[0]; }
@@ -143,8 +160,7 @@ export function parseInvoiceText(text) {
         if (/^\d{1,3}(?:[.,]\d+)?%$/.test(t) || NUM_TOKEN.test(t)) { cells.unshift(t); toks.pop(); } else break;
       }
       let desc = toks.join(' ').replace(/[|_]+/g, ' ').trim();
-      if (!desc || !cells.some((c) => !c.endsWith('%')) || !/[A-Za-zÀ-ÿ]{2}/.test(desc)) return null;
-      if (/^[A-Z]{0,3}-?\d{2,6}\s+\S/.test(desc) && /r[ée]f|code/i.test(hdrText) && desc.split(' ').length > 2) desc = desc.replace(/^\S+\s+/, ''); // colonne « Réf./Code » conservée dans la désignation → on l'enlève
+      if (!desc || !cells.some((c) => !c.endsWith('%')) || !/[A-Za-zÀ-ÿ]{2}/.test(desc) || /^(?:sous[- ])?total|remise\s*globale|^t\.?v\.?a\b|timbre|net\s*[àa]\s*payer/i.test(desc)) return null;
       let best = null;
       const variants = [cells];
       if (repair) {
@@ -155,22 +171,49 @@ export function parseInvoiceText(text) {
       }
       for (const cs of variants) for (const g of groupings(cs).sort((x, y) => y.reduce((a, c) => a + c.merges, 0) - x.reduce((a, c) => a + c.merges, 0))) {
         const r = evalColumns(desc, g); if (!r) continue;
-        if (r.ok) return r; best ??= r;
+        if (r.ok) return r;
+        const merges = g.reduce((a, c) => a + c.merges, 0); if (!best || merges < best.merges) best = { ...r, merges };
       }
       return best;
     };
     const first = attempt(false); if (first?.ok) return first;
     const second = attempt(true); if (second?.ok) { second.item.fixed = true; return second; }
     const third = attempt(true, true); if (third?.ok) { third.item.fixed = true; return third; }
-    return first ?? second;
+    const bestKo = first ?? second; if (!bestKo) return null;
+    // Dernier recours : « 4] 245,000 245,000 » (la bordure du tableau lue comme quantité). Quantité = montant ÷ prix si c'est un entier ou une demi-unité : DÉDUIT des chiffres lus, signalé à l'utilisateur.
+    const it = bestKo.item; const net = (it.unitPriceExclTax ?? 0) * (1 - (it.discountPct || 0) / 100);
+    if (net > 0 && it.printedTotal > 0) { const q = it.printedTotal / net; const q2 = Math.round(q * 2) / 2; if (q2 > 0 && Math.abs(q - q2) < 0.003 && q2 !== it.quantity) return { item: { ...it, quantity: q2, consistent: true, fixed: true }, ok: true }; }
+    return bestKo;
   };
   const items = []; let lineIssues = 0;
   const unreadLines = []; // lignes du tableau qui contiennent des montants mais n'ont pas pu être lues : montrées à l'utilisateur, jamais perdues en silence
-  for (const raw of body) {
-    const r = parseLine(raw);
-    if (r) { const { fixed, ...it } = r.item; items.push(it); if (fixed) hints.push(`Chiffres corrigés après lecture optique sur « ${it.description.slice(0, 40)} » : vérifiez la ligne`); if (!r.ok) lineIssues += 1; }
-    else if (amountsIn(raw).length >= 1 && /[A-Za-zÀ-ÿ0-9]{3}/.test(raw) && !TOTAL_LINE.test(raw) && unreadLines.length < 30) unreadLines.push(raw.replace(/\s+/g, ' ').slice(0, 200));
-  }
+  const CODE = /\b([A-Z]{1,4}-?\d{3,6})\b/;
+  const isAnchor = (raw) => /^\S{0,3}\s*[A-Z]{1,4}-\d{3,6}\b/.test(raw);
+  const isText = (raw) => amountsIn(raw).length === 0 && /[A-Za-zÀ-ÿ]{3}/.test(raw) && !TOTAL_LINE.test(raw) && !/[:|]/.test(raw) && raw.length <= 90;
+  const rows = body.map((raw) => ({ raw, r: parseLine(raw) }));
+  const isRow = (x) => x.r || (isAnchor(x.raw) && !isText(x.raw) === false ? false : isAnchor(x.raw));
+  const rowIdx = rows.map((x, i) => (x.r || isAnchor(x.raw) ? i : -1)).filter((i) => i >= 0);
+  // Désignation sur plusieurs lignes : si du texte précède la 1re ligne chiffrée (cellule centrée verticalement), le texte intercalé entre deux lignes
+  // est réparti « fin de l'article précédent / début du suivant » ; sinon (cellule alignée en haut) tout va à la fin de l'article précédent.
+  const textBetween = (from, to) => rows.slice(from, to).filter((x) => !x.r && !isAnchor(x.raw) && isText(x.raw)).map((x) => x.raw);
+  const lead = rowIdx.length ? Math.min(textBetween(0, rowIdx[0]).length, 2) : 0;
+  const extras = rowIdx.map(() => ({ prefix: [], suffix: [] }));
+  rowIdx.forEach((ri, k) => {
+    const nextI = k + 1 < rowIdx.length ? rowIdx[k + 1] : rows.length; const gap = textBetween(ri + 1, nextI);
+    const toNext = k + 1 < rowIdx.length ? Math.min(gap.length, lead) : 0;
+    extras[k].suffix = gap.slice(0, gap.length - toNext).slice(0, 2); if (k + 1 < rowIdx.length) extras[k + 1].prefix = gap.slice(gap.length - toNext);
+  });
+  if (rowIdx.length) extras[0].prefix = textBetween(0, rowIdx[0]).slice(-2);
+  rowIdx.forEach((ri, k) => {
+    const x = rows[ri]; const ex = extras[k];
+    if (x.r) {
+      const { fixed, ...it } = x.r.item; let desc = it.description; let reference = null; const cm = desc.match(CODE);
+      if (cm && desc.indexOf(cm[1]) <= 6 && desc.replace(cm[1], '').trim().split(' ').length >= 1 && desc.replace(cm[1], '').trim().length >= 3) { reference = cm[1]; desc = desc.replace(cm[1], ' ').replace(/\s+/g, ' ').trim(); }
+      it.description = [...ex.prefix, desc, ...ex.suffix].join(' ').replace(/\s+/g, ' ').trim().slice(0, 500); if (reference) it.reference = reference;
+      items.push(it); if (fixed) hints.push(`Chiffres corrigés après lecture optique sur « ${it.description.slice(0, 40)} » : vérifiez la ligne`); if (!x.r.ok) lineIssues += 1;
+    } else if (unreadLines.length < 30) unreadLines.push([...ex.prefix, x.raw, ...ex.suffix].join(' ').replace(/\s+/g, ' ').slice(0, 200));
+  });
+  rows.forEach((x, i) => { if (!x.r && !isAnchor(x.raw) && !isText(x.raw) && amountsIn(x.raw).length >= 1 && /[A-Za-zÀ-ÿ0-9]{3}/.test(x.raw) && !TOTAL_LINE.test(x.raw) && unreadLines.length < 30) unreadLines.push(x.raw.replace(/\s+/g, ' ').slice(0, 200)); });
   if (lineIssues) hints.push(`${lineIssues} ligne(s) dont quantité × prix ne retombe pas sur le montant lu : vérifiez-les`);
   if (unreadLines.length) hints.push(`${unreadLines.length} ligne(s) du tableau n'ont pas pu être lues : elles sont listées sous le tableau, ajoutez-les si ce sont des articles`);
   if (items.length >= 2 && items.filter((i) => /^[A-Z]{1,3}-?\d{2,6}\s+\S/.test(i.description)).length >= Math.ceil(items.length * 0.6)) for (const it of items) it.description = it.description.replace(/^[A-Z]{1,3}-?\d{2,6}\s+(?=\S)/, '');
@@ -180,5 +223,5 @@ export function parseInvoiceText(text) {
   else if (rate != null && items.length) hints.push('Taux de TVA déduit du pied de facture : à vérifier');
   if (!items.length) hints.push('Les lignes n\'ont pas pu être lues : saisissez-les à partir du document');
   if (rateFromFooter === 'multi') hints.push('Plusieurs taux de TVA : choisissez le taux de chaque ligne');
-  return { unreadLines, documentType, supplier: { name, taxId, address, email, phone }, documentNumber, issueDate, dueDate, currency: /\b(?:EUR|€)\b/.test(all) ? 'EUR' : /\b(?:USD|\$)\b/.test(all) ? 'USD' : 'TND', lines: items, totals, notes: null, warnings: hints };
+  return { references, unreadLines, documentType, supplier: { name, taxId, address, email, phone }, documentNumber, issueDate, dueDate, currency: /\b(?:EUR|€)\b/.test(all) ? 'EUR' : /\b(?:USD|\$)\b/.test(all) ? 'USD' : 'TND', lines: items, totals, notes: null, warnings: hints };
 }
