@@ -1,0 +1,6 @@
+Banc d'essai de la lecture des factures (factures FICTIVES, aucune donnée client).
+Usage (hors production, sur un poste de développement ; Python 3 + Playwright + OpenCV requis) :
+  1. python3 gen.py        -> 24 factures fictives (6 mises en page) en PDF + PNG propre + vérité terrain (truth.json) dans /tmp/bench/docs
+  2. python3 degrade.py    -> variantes « scan », « photo téléphone » et « basse résolution »
+  3. node eval.mjs ocr     -> lit chaque document (écrit le texte dans /tmp/bench/texts) ; node eval.mjs score -> notes par champ
+Chemins à adapter en tête de chaque script. Ce banc mesure une qualité SYNTHÉTIQUE : ce n'est pas un taux de réussite sur de vraies factures.

@@ -12,6 +12,7 @@ export class LocalExtractor {
     const { text, method } = await readDocument({ buffer, mime });
     if (text.replace(/\s/g, '').length < 20) throw new HttpError(422, 'NO_TEXT_FOUND', 'Aucun texte lisible sur ce document : essayez une image plus nette ou saisissez la facture manuellement.');
     const out = parseInvoiceText(text);
+    out.rawText = text.slice(0, 15000); // texte brut lu : affiché à l'utilisateur (« voir le texte lu ») pour comprendre une erreur de lecture
     out.warnings = [...(method === 'pdf-text' ? [] : ['Lecture par reconnaissance optique (OCR) : vérifiez particulièrement les chiffres']), ...out.warnings];
     return out;
   }

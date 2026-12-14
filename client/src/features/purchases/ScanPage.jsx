@@ -31,7 +31,7 @@ export default function ScanPage() {
       setScan(s); setTaxRates(tr); setSuppliers(sups.data.data); setMime(file.type || s.mimeType); setFileUrl(URL.createObjectURL(file));
       const byRate = (r) => tr.find((t) => Number(t.rate) === Number(r))?.id ?? '';
       setForm({ supplierId: s.supplierMatch?.id ?? '', supplierRef: str(ex.documentNumber), issueDate: str(ex.issueDate), dueDate: str(ex.dueDate), currency: ex.currency ?? 'TND', notes: '', stampOn: Number(ex.totals?.stampDuty) > 0, stampAmount: Number(ex.totals?.stampDuty) > 0 ? String(ex.totals.stampDuty) : '',
-        lines: (ex.lines.length ? ex.lines : [{}]).map((l) => ({ description: str(l.description), quantity: str(l.quantity ?? 1), unitPrice: str(l.unitPriceExclTax ?? ''), discountPct: str(l.discountPct ?? 0), taxRateId: byRate(l.taxRatePct) })) });
+        lines: (ex.lines.length ? ex.lines : [{}]).map((l) => ({ description: str(l.description), quantity: str(l.quantity ?? 1), unitPrice: str(l.unitPriceExclTax ?? ''), discountPct: str(l.discountPct ?? 0), taxRateId: byRate(l.taxRatePct), suspect: l.consistent === false, printed: l.printedTotal })) });
     } catch (e) {
       const d = e?.response?.data?.error;
       setError(d?.code === 'DUPLICATE_SCAN' ? 'Ce document a déjà été scanné.' : errorMessage(e));
@@ -99,7 +99,8 @@ export default function ScanPage() {
             <div>
               <p className={lbl}>Lignes (prix unitaires HT) *</p>
               <div className="space-y-2">{form.lines.map((l, i) => (
-                <div key={i} className="grid grid-cols-12 gap-2">
+                <div key={i} className={`grid grid-cols-12 gap-2 ${l.suspect ? 'rounded-md border border-amber-300 bg-amber-50 p-1' : ''}`}>
+                  {l.suspect && <p className="col-span-12 text-xs text-amber-800">À vérifier : quantité × prix ne retombe pas sur le montant lu{l.printed != null ? ` (${Number(l.printed).toFixed(3)})` : ''}. Comparez avec le document.</p>}
                   <input aria-label={`Description ligne ${i + 1}`} className={`${field} col-span-12 sm:col-span-5`} value={l.description} onChange={(e) => setLine(i, 'description', e.target.value)} placeholder="Description" />
                   <input aria-label={`Quantité ligne ${i + 1}`} className={`${field} col-span-3 sm:col-span-2`} inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, 'quantity', e.target.value)} />
                   <input aria-label={`Prix HT ligne ${i + 1}`} className={`${field} col-span-4 sm:col-span-2`} inputMode="decimal" value={l.unitPrice} onChange={(e) => setLine(i, 'unitPrice', e.target.value)} />
@@ -108,6 +109,22 @@ export default function ScanPage() {
                 </div>))}</div>
               <button type="button" className="mt-2 inline-flex items-center gap-1 text-sm text-brand-700" onClick={() => setForm((f) => ({ ...f, lines: [...f.lines, { description: '', quantity: '1', unitPrice: '', discountPct: '0', taxRateId: '' }] }))}><Plus size={14} aria-hidden /> Ajouter une ligne</button>
             </div>
+            {(() => {
+              const sum = form.lines.reduce((a, l) => a + (Number(String(l.quantity).replace(',', '.')) || 0) * (Number(String(l.unitPrice).replace(',', '.')) || 0) * (1 - (Number(String(l.discountPct).replace(',', '.')) || 0) / 100), 0);
+              const ht = scan.extraction.totals?.totalExclTax; const gap = ht != null ? ht - sum : null;
+              return ht != null ? <p className={`text-xs ${Math.abs(gap) > 0.011 * form.lines.length + 0.011 ? 'font-medium text-amber-800' : 'text-slate-500'}`}>Somme des lignes : {sum.toFixed(3)} — Total HT lu sur le document : {Number(ht).toFixed(3)}{Math.abs(gap) > 0.011 * form.lines.length + 0.011 ? ` — écart ${gap.toFixed(3)} : un article manque ou une quantité / un prix est faux.` : ' — concordent.'}</p> : null;
+            })()}
+            {scan.extraction.unreadLines?.length > 0 && (
+              <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">
+                <p className="mb-1 font-medium text-amber-900">Lignes du document non reconnues ({scan.extraction.unreadLines.length}) — des articles manquent peut-être :</p>
+                <ul className="space-y-1">{scan.extraction.unreadLines.map((t, i) => (
+                  <li key={i} className="flex items-start justify-between gap-2"><span className="break-words text-slate-800">{t}</span>
+                    <button type="button" className="shrink-0 text-brand-700 underline" onClick={() => setForm((f) => ({ ...f, lines: [...f.lines, { description: t.replace(/[\d\s.,%]+$/, '').trim() || t, quantity: '1', unitPrice: '', discountPct: '0', taxRateId: '' }] }))}>Ajouter</button></li>))}</ul>
+              </div>)}
+            {scan.extraction.rawText && (
+              <details className="text-xs text-slate-600"><summary className="cursor-pointer">Voir le texte lu par le moteur (pour comprendre une erreur)</summary>
+                <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap rounded border bg-slate-50 p-2">{scan.extraction.rawText}</pre>
+                <button type="button" className="mt-1 text-brand-700 underline" onClick={() => navigator.clipboard?.writeText(scan.extraction.rawText)}>Copier ce texte</button></details>)}
             <div className="flex flex-wrap items-center gap-3 text-sm"><label className="flex items-center gap-2"><input id="scan-stamp" type="checkbox" className="h-4 w-4" checked={!!form.stampOn} onChange={(e) => setF('stampOn', e.target.checked)} />Timbre fiscal sur ce document <span className="text-slate-500">(facultatif)</span></label>
               {form.stampOn && <input aria-label="Montant du timbre" className={`${field} w-32`} inputMode="decimal" placeholder="Montant" value={form.stampAmount} onChange={(e) => setF('stampAmount', e.target.value)} />}</div>
             {scan.extraction.totals?.totalInclTax != null && <p className="text-xs text-slate-500">Total TTC lu sur le document : {Number(scan.extraction.totals.totalInclTax).toFixed(3)} — comparé automatiquement au total recalculé par MHFac.</p>}
