@@ -86,3 +86,15 @@ test('lecture RÉELLE (gratuite, locale) : PDF numérique, photo/scan et PDF sca
   assert.ok([422, 502].includes(bad.status), `PDF corrompu refusé proprement (${bad.status})`);
   await shutdownOcr();
 });
+
+test('scan : une ligne liée à un article du stock le reste dans la facture ; article d\'une autre société refusé', async () => {
+  extraction = { documentType: 'invoice', supplier: { name: 'IMPORTEX tunis' }, documentNumber: 'F-ART-1', issueDate: today, currency: 'TND', lines: [{ description: 'Ordinateur 16Go', quantity: 3, unitPriceExclTax: 1000, taxRatePct: 19 }], totals: {} };
+  const p = ok(await c('POST', '/products', { token: A.token, body: { name: 'Ordinateur 16Go', type: 'product', trackStock: true, purchasePrice: '1000.000', salePrice: '0.000' } }), 201);
+  const pb = ok(await c('POST', '/products', { token: B.token, body: { name: 'Article société B', type: 'product', trackStock: true, salePrice: '0.000' } }), 201);
+  setExtractor(fakeExtractor); const u1 = await upload(A.token, PNG(11)); assert.equal(u1.status, 201, JSON.stringify(u1.body)); const s1 = u1.body.data;
+  const bad = await c('POST', `/purchase-scans/${s1.id}/draft`, { token: A.token, body: { supplierId: sup.id, supplierRef: 'F-ART-1', issueDate: today, lines: [{ productId: pb.id, description: 'X', quantity: 1, unitPrice: '1', taxRateId: tax19.id }] } });
+  assert.ok(bad.status >= 400 && bad.status < 500, 'article d\'une autre société refusé : ' + bad.status);
+  const d = ok(await c('POST', `/purchase-scans/${s1.id}/draft`, { token: A.token, body: { supplierId: sup.id, supplierRef: 'F-ART-1', issueDate: today, lines: [{ productId: p.id, description: 'Ordinateur 16Go', quantity: 3, unitPrice: '1000', taxRateId: tax19.id }] } }), 201);
+  const inv = ok(await c('GET', `/purchase-invoices/${d.invoiceId}`, { token: A.token }));
+  assert.equal(inv.lines[0].productId, p.id);
+});

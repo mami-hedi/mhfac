@@ -9,6 +9,27 @@ const lbl = 'mb-1 block text-sm font-medium text-slate-700';
 const MAX_MB = 8;
 const str = (v) => (v == null ? '' : String(v));
 
+
+// Choix de l'article du stock pour une ligne : jamais de liaison automatique incertaine (seule une référence identique au SKU est pré-sélectionnée).
+function ArticlePicker({ line, onPick, onCreate }) {
+  const [q, setQ] = useState(''); const [res, setRes] = useState([]); const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const term = q.trim(); if (term.length < 2) { setRes([]); return undefined; }
+    const t = setTimeout(() => { api.get('/products', { params: { q: term, limit: 8, status: 'active' } }).then((r) => setRes(r.data.data)).catch(() => setRes([])); }, 250);
+    return () => clearTimeout(t);
+  }, [q]);
+  if (line.productId) return <p className="col-span-12 text-xs text-emerald-700">Article du stock : <strong>{line.productName}</strong> <button type="button" className="ml-2 underline" onClick={() => onPick(null)}>changer</button></p>;
+  return (
+    <div className="col-span-12 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <input aria-label="Chercher un article du stock" className="w-64 rounded-md border border-slate-300 px-2 py-1" placeholder="Lier à un article du stock (nom, code)…" value={q} onFocus={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true); }} />
+        <button type="button" className="text-brand-700 underline" onClick={onCreate}>Créer l'article « {line.description.slice(0, 30)} »</button>
+        <span className="text-amber-700">Sans article, la réception n'entre rien en stock.</span>
+      </div>
+      {open && res.length > 0 && <ul className="mt-1 max-w-md rounded-md border border-slate-200 bg-white shadow-sm">{res.map((p) => <li key={p.id}><button type="button" className="block w-full px-2 py-1 text-left hover:bg-slate-50" onClick={() => { onPick(p); setQ(''); setOpen(false); }}>{p.name} <span className="text-slate-400">{p.sku}{p.trackStock ? '' : ' · stock non suivi'}</span></button></li>)}</ul>}
+    </div>);
+}
+
 export default function ScanPage() {
   const navigate = useNavigate(); const input = useRef(null);
   const [scan, setScan] = useState(null); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [fileUrl, setFileUrl] = useState(null); const [mime, setMime] = useState('');
@@ -31,7 +52,7 @@ export default function ScanPage() {
       setScan(s); setTaxRates(tr); setSuppliers(sups.data.data); setMime(file.type || s.mimeType); setFileUrl(URL.createObjectURL(file));
       const byRate = (r) => tr.find((t) => Number(t.rate) === Number(r))?.id ?? '';
       setForm({ supplierId: s.supplierMatch?.id ?? '', supplierRef: str(ex.documentNumber), issueDate: str(ex.issueDate), dueDate: str(ex.dueDate), currency: ex.currency ?? 'TND', notes: '', stampOn: Number(ex.totals?.stampDuty) > 0, stampAmount: Number(ex.totals?.stampDuty) > 0 ? String(ex.totals.stampDuty) : '',
-        lines: (ex.lines.length ? ex.lines : [{}]).map((l) => ({ description: str(l.description), quantity: str(l.quantity ?? 1), unitPrice: str(l.unitPriceExclTax ?? ''), discountPct: str(l.discountPct ?? 0), taxRateId: byRate(l.taxRatePct), suspect: l.consistent === false, printed: l.printedTotal })) });
+        lines: (ex.lines.length ? ex.lines : [{}]).map((l) => ({ description: str(l.description), quantity: str(l.quantity ?? 1), unitPrice: str(l.unitPriceExclTax ?? ''), discountPct: str(l.discountPct ?? 0), taxRateId: byRate(l.taxRatePct), suspect: l.consistent === false, printed: l.printedTotal, reference: str(l.reference), productId: null, productName: '' })) });
     } catch (e) {
       const d = e?.response?.data?.error;
       setError(d?.code === 'DUPLICATE_SCAN' ? 'Ce document a déjà été scanné.' : errorMessage(e));
@@ -45,11 +66,19 @@ export default function ScanPage() {
     catch (e) { setError(errorMessage(e)); }
   };
 
+  const createArticle = async (i) => {
+    setError(''); const l = form.lines[i]; const sku = /^[A-Za-z0-9._\/-]+$/.test(l.reference || '') ? l.reference : undefined;
+    try {
+      const r = await api.post('/products', { name: l.description.slice(0, 190), sku, type: 'product', trackStock: true, purchasePrice: String(l.unitPrice || '0').replace(',', '.'), salePrice: '0.000', taxRateId: l.taxRateId || undefined });
+      const p = r.data.data; setLine(i, 'productId', p.id); setLine(i, 'productName', p.name);
+    } catch (e) { setError(errorMessage(e)); }
+  };
+
   const submit = async () => {
     setBusy(true); setError('');
     try {
       const r = await api.post(`/purchase-scans/${scan.id}/draft`, { supplierId: form.supplierId, supplierRef: form.supplierRef, issueDate: form.issueDate, dueDate: form.dueDate || undefined, currency: form.currency || undefined, applyStampDuty: !!form.stampOn, ...(form.stampOn && String(form.stampAmount).trim() !== '' ? { stampDutyAmount: String(form.stampAmount).trim().replace(',', '.') } : {}),
-        lines: form.lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, discountPct: l.discountPct || '0', taxRateId: l.taxRateId || undefined })) });
+        lines: form.lines.map((l) => ({ productId: l.productId || undefined, description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, discountPct: l.discountPct || '0', taxRateId: l.taxRateId || undefined })) });
       const w = r.data.data.warnings; setWarnings(w);
       if (w.length === 0) navigate(`/purchases/invoices/${r.data.data.invoiceId}/edit`); else setScan({ ...scan, done: r.data.data.invoiceId });
     } catch (e) { setError(errorMessage(e)); }
@@ -106,6 +135,7 @@ export default function ScanPage() {
                   <input aria-label={`Prix HT ligne ${i + 1}`} className={`${field} col-span-4 sm:col-span-2`} inputMode="decimal" value={l.unitPrice} onChange={(e) => setLine(i, 'unitPrice', e.target.value)} />
                   <select aria-label={`TVA ligne ${i + 1}`} className={`${field} col-span-4 sm:col-span-2`} value={l.taxRateId} onChange={(e) => setLine(i, 'taxRateId', e.target.value)}><option value="">TVA ?</option>{taxRates.map((t) => <option key={t.id} value={t.id}>{Number(t.rate)} %</option>)}</select>
                   <button type="button" aria-label={`Supprimer la ligne ${i + 1}`} className="col-span-1 text-slate-400 hover:text-red-600" onClick={() => setForm((f) => ({ ...f, lines: f.lines.filter((_, j) => j !== i) }))}><Trash2 size={16} /></button>
+                  <ArticlePicker line={l} onPick={(p) => setLine(i, 'productId', p ? p.id : null) || setLine(i, 'productName', p ? p.name : '')} onCreate={() => createArticle(i)} />
                 </div>))}</div>
               <button type="button" className="mt-2 inline-flex items-center gap-1 text-sm text-brand-700" onClick={() => setForm((f) => ({ ...f, lines: [...f.lines, { description: '', quantity: '1', unitPrice: '', discountPct: '0', taxRateId: '' }] }))}><Plus size={14} aria-hidden /> Ajouter une ligne</button>
             </div>
