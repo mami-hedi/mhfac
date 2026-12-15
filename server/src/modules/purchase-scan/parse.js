@@ -30,7 +30,7 @@ const DATE_RE = new RegExp(`\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,
 
 const NOT_NAME = /facture|devis|\bavoir\b|bon\s+de|^date|\bpage\b|^t[ée]l|\bfax\b|\bmf\b|matricule|^rue|^avenue|\bbd\b|boulevard|adresse|e-?mail|www\.|\br\.?c\.?\b|original|duplicata|\bclient\b|d[ée]signation|^r[ée]f\b|\bqt[ée]\b|quantit|prix|montant|total/i;
 // Fin du tableau : une vraie ligne de total (avec un montant). Une suite d'en-tête coupée par l'OCR (« TVA  Total HT » sans montant) n'en est pas une.
-const TOTAL_LINE = /^(?:sous[- ])?total\b|^montant\s*(?:total\s*)?h\.?t|^net\s*h\.?t|^base\s*h\.?t/i;
+const TOTAL_LINE = /^\W{0,3}(?:sous[- ])?total(?=\b|h\.?t|t\.?t\.?c)|^montant\s*(?:total\s*)?h\.?t|^net\s*h\.?t|^base\s*h\.?t/i;
 
 const KEEP_SHORT = /^(?:ht|dt|tt|tn|n°|no|de|du|le|la|à|a|en|et|au|mf|m\.f\.?|tva|tél|tel|ttc|rc|id|ref|réf|bl|bc|fa|qt|qté|pu|ex|nb|cp)$/i;
 // Jetons parasites de 1-2 caractères en début de ligne (bordure du tableau lue « E », « NE y », « : », « É- ») : retirés pour que « TVA (19%) » ou « EL-04512 … » soient reconnus.
@@ -57,6 +57,8 @@ export function parseInvoiceText(text, opts = {}) {
     if (m && /\d/.test(m[1]) && !/^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/.test(m[1])) { documentNumber = m[1].replace(/[.,;]$/, ''); break; }
   }
   documentNumber ??= all.match(/\bn[°ºo]\s*:?\s*([A-Z0-9][A-Z0-9\-/_.]{2,30})/i)?.[1] ?? null;
+  // numéro imprimé seul en en-tête (près d'un code-barres, sans « N° ») : forme FA-2026-0842, hors références de commande/livraison
+  documentNumber ??= lines.slice(0, 12).join('\n').match(/(?<![A-Z-])((?!BC|BL|CMD|PO)[A-Z]{1,4}-(?:19|20)\d\d-\d{3,6})\b/)?.[1] ?? null;
 
   // dates
   let issueDate = null; let dueDate = null;
@@ -139,7 +141,7 @@ export function parseInvoiceText(text, opts = {}) {
     const close = (v) => Math.abs(v - tot) <= Math.max(0.011, tot * 0.005);
     if (nums.length >= 4 && nums[2] >= 0 && nums[2] <= 100 && close(nums[0] * nums[1] * (1 - nums[2] / 100))) { [qty, unit, disc] = nums; }
     else if (nums.length >= 3) { [qty, unit] = nums.length === 3 ? nums : nums.slice(nums.length - 3); if (Math.abs(qty * unit - tot) > Math.max(0.011, tot * 0.2)) unit = nums[nums.length - 2]; }
-    else if (nums.length === 2) { unit = nums[0]; const q = unit ? tot / unit : null; qty = q && Number.isFinite(q) && Math.abs(q * 2 - Math.round(q * 2)) < 1e-6 && q > 0 ? q : null; }
+    else if (nums.length === 2) { unit = nums[0]; const q = unit ? tot / unit : null; qty = q && Number.isFinite(q) && Math.abs(q - Math.round(q)) < 1e-6 && q > 0 ? q : null; }
     else { if (!(tot > 0)) return null; unit = tot; qty = 1; }
     let tax = null;
     if (pcts.length >= 2) { if (!disc) disc = pcts[pcts.length - 2]; tax = pcts[pcts.length - 1]; }
@@ -160,7 +162,7 @@ export function parseInvoiceText(text, opts = {}) {
         if (/^\d{1,3}(?:[.,]\d+)?%$/.test(t) || NUM_TOKEN.test(t)) { cells.unshift(t); toks.pop(); } else break;
       }
       let desc = toks.join(' ').replace(/[|_]+/g, ' ').trim();
-      if (!desc || !cells.some((c) => !c.endsWith('%')) || !/[A-Za-zÀ-ÿ]{2}/.test(desc) || /^(?:sous[- ])?total|remise\s*globale|^t\.?v\.?a\b|timbre|net\s*[àa]\s*payer/i.test(desc)) return null;
+      if (!desc || !cells.some((c) => !c.endsWith('%')) || !/[A-Za-zÀ-ÿ]{2}/.test(desc) || /^\W{0,3}(?:sous[- ])?total|remise\s*globale|^\W{0,3}t\.?v\.?a\b|\(\s*\d{1,2}\s*%\s*\)\s*:?\s*$|timbre|\bfiscal\b|net\s*[àa]\s*payer/i.test(desc)) return null;
       let best = null;
       const variants = [cells];
       if (repair) {
@@ -172,7 +174,7 @@ export function parseInvoiceText(text, opts = {}) {
       for (const cs of variants) for (const g of groupings(cs).sort((x, y) => y.reduce((a, c) => a + c.merges, 0) - x.reduce((a, c) => a + c.merges, 0))) {
         const r = evalColumns(desc, g); if (!r) continue;
         if (r.ok) return r;
-        const merges = g.reduce((a, c) => a + c.merges, 0); if (!best || merges < best.merges) best = { ...r, merges };
+        const merges = g.reduce((a, c) => a + c.merges, 0); const score = (r.item.quantity != null ? 10 : 0) - merges; if (!best || score > best.score) best = { ...r, merges, score };
       }
       return best;
     };
@@ -182,7 +184,13 @@ export function parseInvoiceText(text, opts = {}) {
     const bestKo = first ?? second; if (!bestKo) return null;
     // Dernier recours : « 4] 245,000 245,000 » (la bordure du tableau lue comme quantité). Quantité = montant ÷ prix si c'est un entier ou une demi-unité : DÉDUIT des chiffres lus, signalé à l'utilisateur.
     const it = bestKo.item; const net = (it.unitPriceExclTax ?? 0) * (1 - (it.discountPct || 0) / 100);
-    if (net > 0 && it.printedTotal > 0) { const q = it.printedTotal / net; const q2 = Math.round(q * 2) / 2; if (q2 > 0 && Math.abs(q - q2) < 0.003 && q2 !== it.quantity) return { item: { ...it, quantity: q2, consistent: true, fixed: true }, ok: true }; }
+    if (it.unitPriceExclTax > 0 && it.printedTotal > 0 && it.unitPriceExclTax !== it.printedTotal) {
+      // quantité (et remise usuelle si elle manque) déduites du montant lu : DÉDUIT des chiffres, signalé à l'utilisateur
+      for (const d of [it.discountPct || 0, ...(it.discountPct ? [] : [5, 10, 15, 20, 25, 30])]) {
+        const n2 = it.unitPriceExclTax * (1 - d / 100); const q = it.printedTotal / n2; const q2 = Math.round(q * 2) / 2;
+        if (q2 > 0 && Math.abs(q - q2) < 0.003 && q2 !== it.quantity && (d === 0 || q2 === Math.round(q2))) return { item: { ...it, quantity: q2, discountPct: d, consistent: true, fixed: true }, ok: true };
+      }
+    }
     return bestKo;
   };
   const items = []; let lineIssues = 0;
@@ -208,7 +216,7 @@ export function parseInvoiceText(text, opts = {}) {
     const x = rows[ri]; const ex = extras[k];
     if (x.r) {
       const { fixed, ...it } = x.r.item; let desc = it.description; let reference = null; const cm = desc.match(CODE);
-      if (cm && desc.indexOf(cm[1]) <= 6 && desc.replace(cm[1], '').trim().split(' ').length >= 1 && desc.replace(cm[1], '').trim().length >= 3) { reference = cm[1]; desc = desc.replace(cm[1], ' ').replace(/\s+/g, ' ').trim(); }
+      if (cm) { const before = desc.slice(0, desc.indexOf(cm[1])).trim(); const noise = before === '' || before.split(' ').every((t) => t.length <= 3); if (noise && desc.replace(before, '').replace(cm[1], '').trim().length >= 3) { reference = cm[1]; desc = desc.slice(desc.indexOf(cm[1]) + cm[1].length).replace(/\s+/g, ' ').trim(); } }
       it.description = [...ex.prefix, desc, ...ex.suffix].join(' ').replace(/\s+/g, ' ').trim().slice(0, 500); if (reference) it.reference = reference;
       items.push(it); if (fixed) hints.push(`Chiffres corrigés après lecture optique sur « ${it.description.slice(0, 40)} » : vérifiez la ligne`); if (!x.r.ok) lineIssues += 1;
     } else if (unreadLines.length < 30) unreadLines.push([...ex.prefix, x.raw, ...ex.suffix].join(' ').replace(/\s+/g, ' ').slice(0, 200));

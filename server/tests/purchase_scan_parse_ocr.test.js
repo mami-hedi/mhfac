@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseInvoiceText } from '../src/modules/purchase-scan/parse.js';
 import { scoreReading } from '../src/modules/purchase-scan/ocr.js';
+import { normalize } from '../src/modules/purchase-scan/normalize.js';
 
 const head = 'STE EXEMPLE SARL\nRue de la Gare, Nabeul\nMF : 1049283/B/A/M/000\nFACTURE N° FA2026/0345\nDate : 12/03/2026\n';
 
@@ -58,4 +59,35 @@ test('ligne dont quantité × prix ≠ montant lu : marquée « consistent: fals
   const { normalize } = await import('../src/modules/purchase-scan/normalize.js');
   const o = normalize(parseInvoiceText(`${head}Désignation Qté Prix unitaire Montant\nClasseur 3 6,750 25,000\nTotal HT 25,000\nTotal TTC 29,750\n`));
   assert.equal(o.lines[0].consistent, false);
+});
+
+// Facture fictive à tableau quadrillé (colonne Référence, montants suivis de « DT »), telle que lue par l'OCR : valeurs perdues par la reconnaissance.
+const GRILLE = `MH FAC / ENTREPRISE CLIENTE                                                                                    FACTURE
+45 Rue de l'Innovation, Les Berges du Lac 1, 1053 Tunis, Tunisie                                                   FA-2026-0842
+Matricule Fiscal : 1745982/C/A/000
+Registre du Commerce : B0124892021
+Réf. Bon de Commande : BC-2026-0418
+Date de livraison : 10/12/2026
+Référence | Désignation                                    Qté | Prix Unitaire HT | Remise      Total HT (DT)
+MAT-2041       Serveur Rack 2U Pro Intel Xeon     8 500,000 DT
+CON-4510 | Commutateur Switch 24 Ports PoE                |         850,000 DT     3230,000 DT
+CAB-0128 | Câbles Ethernet Cat6 RJ45 3m (Lot de 50)        3 |          125,000 DT  | 0 |        375,000 DT
+LP 2 de STG-8812       Disque Dur SSD Enterprise 2TB                     8 |          580,000 DT  | |     4 640,000 DT
+PRE-0024       Prestation Installation & Configuration réseau     |          950,000 DT        950,000 DT
+TotalHT: | 17695,000DT
+TVA (19%) :         3 362,050 DT
+re Fiscal :               1,000 DT
+TOTAL TIC :      21 058.050 DT
+`;
+test('tableau quadrillé : références, quantité/remise déduites du montant, pied de page jamais pris pour des articles, aucun montant inventé', () => {
+  const r = parseInvoiceText(GRILLE); const n = normalize(r);
+  assert.equal(n.lines.length, 5, JSON.stringify(n.lines.map((l) => l.description)));
+  assert.deepEqual(n.lines.map((l) => l.reference), ['MAT-2041', 'CON-4510', 'CAB-0128', 'STG-8812', 'PRE-0024']);
+  assert.deepEqual([n.lines[1].quantity, n.lines[1].unitPriceExclTax, n.lines[1].discountPct], [4, 850, 5]);
+  assert.deepEqual([n.lines[3].quantity, n.lines[3].unitPriceExclTax], [8, 580]);
+  assert.equal(n.lines[3].description, 'Disque Dur SSD Enterprise 2TB');
+  assert.equal(n.lines[0].unitPriceExclTax, 8500, '« 8 500,000 » = un montant, pas 8 × 62,5');
+  assert.equal(n.lines[0].consistent, false, 'ligne incomplète signalée');
+  assert.ok(n.lines.every((l) => !/TVA|fiscal/i.test(l.description)));
+  assert.equal(n.totals.totalExclTax, 17695); assert.equal(n.documentNumber, 'FA-2026-0842'); assert.equal(n.references.order, 'BC-2026-0418');
 });

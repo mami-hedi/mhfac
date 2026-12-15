@@ -17,7 +17,7 @@ const schema = z.object({
 
 export function normalize(raw) {
   const p = schema.parse(raw && typeof raw === 'object' ? raw : {});
-  const lines = (p.lines ?? []).filter((l) => l.description).map((l) => ({ description: l.description.replace(/^[a-zà-ÿ]{1,2}\s+(?=[A-ZÀ-Ý][a-zà-ÿ])/, ''), quantity: l.quantity != null && l.quantity > 0 ? l.quantity : null, unitPriceExclTax: l.unitPriceExclTax != null && l.unitPriceExclTax >= 0 ? l.unitPriceExclTax : null,
+  const lines = (p.lines ?? []).filter((l) => l.description).map((l) => ({ description: l.description.replace(/^(?:[a-zà-ÿ]{1,2}|[A-Z])\s+(?=[A-ZÀ-Ý][a-zà-ÿ])/, ''), quantity: l.quantity != null && l.quantity > 0 ? l.quantity : null, unitPriceExclTax: l.unitPriceExclTax != null && l.unitPriceExclTax >= 0 ? l.unitPriceExclTax : null,
     discountPct: l.discountPct != null && l.discountPct >= 0 && l.discountPct <= 100 ? l.discountPct : 0, taxRatePct: l.taxRatePct != null && l.taxRatePct >= 0 && l.taxRatePct <= 100 ? l.taxRatePct : null, printedTotal: l.printedTotal ?? null, consistent: l.consistent !== false, reference: l.reference ?? null }));
   const warnings = [...(p.warnings ?? [])];
   if (!p.documentNumber) warnings.push('N° de facture non lu');
