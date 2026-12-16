@@ -9,6 +9,7 @@ import { api, errorMessage } from '../../services/api.js';
 import { Alert, Badge, Button, Card, EmptyState, Input, Modal, PageHeader, Select, Spinner } from '../../components/ui/index.jsx';
 import { formatMoney } from '../../utils/format.js';
 import { DetailsModal, fmtDate } from './DetailsModal.jsx';
+import { ProductExtra } from './DetailsExtra.jsx';
 import { ExportButton, ImportModal, Pagination, useDebounced } from './shared.jsx';
 
 const money = (scale, required) => z.string().trim().refine((v) => (v === '' ? !required : new RegExp(`^\\d{1,12}([.,]\\d{1,${scale}})?$`).test(v)), required ? `Montant positif requis (${scale} décimales max)` : `Nombre positif (${scale} décimales max)`);
@@ -219,7 +220,7 @@ export default function ProductsPage() {
           { title: 'Prix et taxes', items: [['Prix de vente HT', formatMoney(view.salePrice)], ['Prix d\'achat HT', view.purchasePrice != null ? formatMoney(view.purchasePrice) : null], ['TVA', view.taxRate?.name], ['FODEC', view.fodecSubject ? 'Soumis' : 'Non soumis']] },
           { title: 'Stock', items: [['Suivi du stock', view.type === 'service' ? 'Non applicable (service)' : view.trackStock ? 'Oui' : 'Non'], ['Seuil d\'alerte', view.trackStock ? view.stockAlertThreshold : null]] },
           { title: 'Suivi', items: [['Créé le', fmtDate(view.createdAt)], ['Modifié le', fmtDate(view.updatedAt)]] },
-        ]} />}
+        ]}><ProductExtra product={view} /></DetailsModal>}
       {form && <ProductForm product={form.product} taxRates={refs.taxRates} categories={refs.categories} onClose={() => setForm(null)} onSaved={(p, created) => { setForm(null); flash(created ? `${p.sku} créé` : `${p.name} mis à jour`); load(); }} />}
       {importing && <ImportModal path="/products" title="Importer des articles" columnsHint="Colonnes reconnues : Nom (obligatoire), SKU, Code-barres, Type (produit/service), Catégorie (créée si absente), Prix de vente HT, Prix d'achat HT, Unité, TVA (nom ou taux existant), Suivi de stock (oui/non), Seuil d'alerte."
         onClose={() => setImporting(false)} onDone={(r) => { setImporting(false); flash(`${r.created} article(s) importé(s)`); load(); loadRefs(); }} />}

@@ -9,6 +9,7 @@ import { api, errorMessage } from '../../services/api.js';
 import { Alert, Badge, Button, Card, EmptyState, Input, Modal, PageHeader, Select, Spinner } from '../../components/ui/index.jsx';
 import { ClientAddressesModal } from './ClientAddresses.jsx';
 import { DetailsModal, fmtDate } from './DetailsModal.jsx';
+import { PartyExtra } from './DetailsExtra.jsx';
 import { ExportButton, ImportModal, Pagination, useDebounced } from './shared.jsx';
 
 const blank = (v) => (v === '' ? null : v);
@@ -171,7 +172,7 @@ export default function PartiesPage({ cfg }) {
           { title: 'Conditions', items: [['Devise', view.currency], ['Délai de paiement', Number(view.paymentTermsDays) > 0 ? `${view.paymentTermsDays} jours` : 'Comptant']] },
           ...(view.notes ? [{ title: 'Notes', items: [['Notes internes', view.notes, true]] }] : []),
           { title: 'Suivi', items: [['Créé le', fmtDate(view.createdAt)], ['Modifié le', fmtDate(view.updatedAt)]] },
-        ]} />}
+        ]}><PartyExtra side={cfg.api === '/clients' ? 'client' : 'supplier'} party={view} /></DetailsModal>}
       {form && <PartyForm cfg={cfg} party={form.party} onClose={() => setForm(null)} onSaved={(p, created) => { setForm(null); flash(created ? `${p.code} créé` : `${p.name} mis à jour`); load(); }} />}
       {addr && <ClientAddressesModal client={addr} canWrite={can('client.write')} onClose={() => setAddr(null)} />}
       {importing && <ImportModal path={cfg.api} title={`Importer des ${cfg.plural}`} columnsHint="Colonnes reconnues : Nom (obligatoire), Type, Matricule fiscal, Registre de commerce, Adresse, Gouvernorat, Code postal, Téléphone, E-mail, Pays, Devise, Délai de paiement, Notes."

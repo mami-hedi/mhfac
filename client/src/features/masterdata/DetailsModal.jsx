@@ -1,7 +1,7 @@
 // Fenêtre de détails (lecture seule) ouverte en cliquant sur le nom d'un client, fournisseur ou article.
 import { Button, Modal } from '../../components/ui/index.jsx';
 
-export function DetailsModal({ title, subtitle, sections, onClose, onEdit }) {
+export function DetailsModal({ title, subtitle, sections, onClose, onEdit, children }) {
   return (
     <Modal title={title} onClose={onClose} size="lg">
       {subtitle && <p className="-mt-3 mb-4 text-sm text-slate-500">{subtitle}</p>}
@@ -19,6 +19,7 @@ export function DetailsModal({ title, subtitle, sections, onClose, onEdit }) {
             </dl>
           </section>
         ))}
+        {children}
       </div>
       <div className="mt-6 flex justify-end gap-2">
         {onEdit && <Button variant="secondary" onClick={onEdit}>Modifier</Button>}
