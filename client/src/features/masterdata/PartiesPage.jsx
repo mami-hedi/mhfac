@@ -8,6 +8,7 @@ import { useAuth } from '../../contexts/AuthContext.jsx';
 import { api, errorMessage } from '../../services/api.js';
 import { Alert, Badge, Button, Card, EmptyState, Input, Modal, PageHeader, Select, Spinner } from '../../components/ui/index.jsx';
 import { ClientAddressesModal } from './ClientAddresses.jsx';
+import { DetailsModal, fmtDate } from './DetailsModal.jsx';
 import { ExportButton, ImportModal, Pagination, useDebounced } from './shared.jsx';
 
 const blank = (v) => (v === '' ? null : v);
@@ -82,6 +83,7 @@ export default function PartiesPage({ cfg }) {
   useEffect(() => { if (params.get('new')) { params.delete('new'); setParams(params, { replace: true }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [importing, setImporting] = useState(false);
   const [addr, setAddr] = useState(null);
+  const [view, setView] = useState(null);
   const [confirmDel, setConfirmDel] = useState(null);
 
   const load = useCallback(async () => {
@@ -137,7 +139,7 @@ export default function PartiesPage({ cfg }) {
                 {state.rows.map((p) => (
                   <tr key={p.id} className={p.status === 'archived' ? 'bg-slate-50 text-slate-500' : ''}>
                     <td className="px-4 py-3 font-mono text-xs">{p.code}</td>
-                    <td className="px-4 py-3"><div className="font-medium text-slate-900">{p.name}</div><div className="text-xs text-slate-500">{p.type === 'individual' ? 'Particulier' : 'Entreprise'}{p.governorate ? ` · ${p.governorate}` : ''}</div></td>
+                    <td className="px-4 py-3"><button type="button" className="text-left font-medium text-slate-900 hover:text-brand-700 hover:underline" onClick={() => setView(p)}>{p.name}</button><div className="text-xs text-slate-500">{p.type === 'individual' ? 'Particulier' : 'Entreprise'}{p.governorate ? ` · ${p.governorate}` : ''}</div></td>
                     <td className="px-4 py-3">{p.taxId ?? '—'}</td>
                     <td className="px-4 py-3"><div>{p.email ?? '—'}</div><div className="text-xs text-slate-500">{p.phone ?? ''}</div></td>
                     <td className="px-4 py-3">{p.paymentTermsDays ? `${p.paymentTermsDays} j` : 'Comptant'}</td>
@@ -161,6 +163,15 @@ export default function PartiesPage({ cfg }) {
         <Pagination meta={state.meta} onPage={(page) => setFilters({ ...filters, page })} />
       </Card>
 
+      {view && <DetailsModal title={view.name} subtitle={`${view.code} · ${view.type === 'individual' ? 'Particulier' : 'Entreprise'} · ${view.status === 'active' ? 'Actif' : 'Archivé'}`} onClose={() => setView(null)}
+        onEdit={can(`${cfg.perm}.write`) ? () => { setForm({ party: view }); setView(null); } : undefined}
+        sections={[
+          { title: 'Identité fiscale', items: [['Matricule fiscal', view.taxId], ['Registre de commerce', view.tradeRegister]] },
+          { title: 'Coordonnées', items: [['Téléphone', view.phone], ['E-mail', view.email], ['Adresse', view.address, true], ['Gouvernorat', view.governorate], ['Code postal', view.postalCode], ['Pays', view.country]] },
+          { title: 'Conditions', items: [['Devise', view.currency], ['Délai de paiement', Number(view.paymentTermsDays) > 0 ? `${view.paymentTermsDays} jours` : 'Comptant']] },
+          ...(view.notes ? [{ title: 'Notes', items: [['Notes internes', view.notes, true]] }] : []),
+          { title: 'Suivi', items: [['Créé le', fmtDate(view.createdAt)], ['Modifié le', fmtDate(view.updatedAt)]] },
+        ]} />}
       {form && <PartyForm cfg={cfg} party={form.party} onClose={() => setForm(null)} onSaved={(p, created) => { setForm(null); flash(created ? `${p.code} créé` : `${p.name} mis à jour`); load(); }} />}
       {addr && <ClientAddressesModal client={addr} canWrite={can('client.write')} onClose={() => setAddr(null)} />}
       {importing && <ImportModal path={cfg.api} title={`Importer des ${cfg.plural}`} columnsHint="Colonnes reconnues : Nom (obligatoire), Type, Matricule fiscal, Registre de commerce, Adresse, Gouvernorat, Code postal, Téléphone, E-mail, Pays, Devise, Délai de paiement, Notes."

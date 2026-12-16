@@ -8,6 +8,7 @@ import { useAuth } from '../../contexts/AuthContext.jsx';
 import { api, errorMessage } from '../../services/api.js';
 import { Alert, Badge, Button, Card, EmptyState, Input, Modal, PageHeader, Select, Spinner } from '../../components/ui/index.jsx';
 import { formatMoney } from '../../utils/format.js';
+import { DetailsModal, fmtDate } from './DetailsModal.jsx';
 import { ExportButton, ImportModal, Pagination, useDebounced } from './shared.jsx';
 
 const money = (scale, required) => z.string().trim().refine((v) => (v === '' ? !required : new RegExp(`^\\d{1,12}([.,]\\d{1,${scale}})?$`).test(v)), required ? `Montant positif requis (${scale} décimales max)` : `Nombre positif (${scale} décimales max)`);
@@ -123,6 +124,7 @@ export default function ProductsPage() {
   const [importing, setImporting] = useState(false);
   const [cats, setCats] = useState(false);
   const [confirmDel, setConfirmDel] = useState(null);
+  const [view, setView] = useState(null);
 
   const loadRefs = useCallback(async () => {
     const [t, c] = await Promise.all([api.get('/tax-rates'), api.get('/product-categories')]);
@@ -186,7 +188,7 @@ export default function ProductsPage() {
                 {state.rows.map((p) => (
                   <tr key={p.id} className={p.status === 'archived' ? 'bg-slate-50 text-slate-500' : ''}>
                     <td className="px-4 py-3 font-mono text-xs">{p.sku}</td>
-                    <td className="px-4 py-3"><div className="font-medium text-slate-900">{p.name}</div><div className="text-xs text-slate-500">{p.type === 'service' ? 'Service' : 'Produit'} · {p.unit}</div></td>
+                    <td className="px-4 py-3"><button type="button" className="text-left font-medium text-slate-900 hover:text-brand-700 hover:underline" onClick={() => setView(p)}>{p.name}</button><div className="text-xs text-slate-500">{p.type === 'service' ? 'Service' : 'Produit'} · {p.unit}</div></td>
                     <td className="px-4 py-3">{p.category?.name ?? '—'}</td>
                     <td className="px-4 py-3 text-right tabular-nums">{formatMoney(p.salePrice)}</td>
                     <td className="px-4 py-3">{p.taxRate?.name ?? '—'}</td>
@@ -210,6 +212,14 @@ export default function ProductsPage() {
         <Pagination meta={state.meta} onPage={(page) => setFilters({ ...filters, page })} />
       </Card>
 
+      {view && <DetailsModal title={view.name} subtitle={`${view.sku} · ${view.type === 'service' ? 'Service' : 'Produit'} · ${view.status === 'active' ? 'Actif' : 'Archivé'}`} onClose={() => setView(null)}
+        onEdit={can('product.write') ? () => { setForm({ product: view }); setView(null); } : undefined}
+        sections={[
+          { title: 'Article', items: [['Code (SKU)', view.sku], ['Code-barres', view.barcode], ['Catégorie', view.category?.name], ['Unité', view.unit], ['Description', view.description, true]] },
+          { title: 'Prix et taxes', items: [['Prix de vente HT', formatMoney(view.salePrice)], ['Prix d\'achat HT', view.purchasePrice != null ? formatMoney(view.purchasePrice) : null], ['TVA', view.taxRate?.name], ['FODEC', view.fodecSubject ? 'Soumis' : 'Non soumis']] },
+          { title: 'Stock', items: [['Suivi du stock', view.type === 'service' ? 'Non applicable (service)' : view.trackStock ? 'Oui' : 'Non'], ['Seuil d\'alerte', view.trackStock ? view.stockAlertThreshold : null]] },
+          { title: 'Suivi', items: [['Créé le', fmtDate(view.createdAt)], ['Modifié le', fmtDate(view.updatedAt)]] },
+        ]} />}
       {form && <ProductForm product={form.product} taxRates={refs.taxRates} categories={refs.categories} onClose={() => setForm(null)} onSaved={(p, created) => { setForm(null); flash(created ? `${p.sku} créé` : `${p.name} mis à jour`); load(); }} />}
       {importing && <ImportModal path="/products" title="Importer des articles" columnsHint="Colonnes reconnues : Nom (obligatoire), SKU, Code-barres, Type (produit/service), Catégorie (créée si absente), Prix de vente HT, Prix d'achat HT, Unité, TVA (nom ou taux existant), Suivi de stock (oui/non), Seuil d'alerte."
         onClose={() => setImporting(false)} onDone={(r) => { setImporting(false); flash(`${r.created} article(s) importé(s)`); load(); loadRefs(); }} />}
