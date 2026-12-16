@@ -8,7 +8,7 @@ import { useClickOutside } from '../hooks/useClickOutside.js';
 import { ROLE_LABELS, cn } from '../utils/format.js';
 import { api } from '../services/api.js';
 
-function Dropdown({ trigger, children, align = 'right', width = 'w-56', label }) {
+function Dropdown({ trigger, children, align = 'right', width = 'sm:w-56', label }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useClickOutside(ref, () => setOpen(false), open);
@@ -18,7 +18,7 @@ function Dropdown({ trigger, children, align = 'right', width = 'w-56', label })
         className="flex items-center gap-1.5 rounded-md p-2 text-slate-600 hover:bg-slate-100">{trigger}</button>
       {open && (
         <div role="menu" onClick={() => setOpen(false)}
-          className={cn('absolute z-50 mt-1 rounded-lg border border-slate-200 bg-white p-1 shadow-lg', width, align === 'right' ? 'right-0' : 'left-0')}>
+          className={cn('fixed inset-x-3 top-16 z-50 max-h-[calc(100vh-5rem)] overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg sm:absolute sm:inset-x-auto sm:top-auto sm:mt-1 sm:max-h-none sm:overflow-visible', width, align === 'right' ? 'sm:right-0' : 'sm:left-0')}>
           {children}
         </div>
       )}
@@ -122,11 +122,11 @@ export default function Header({ onMenu }) {
       <div className="ml-auto flex items-center gap-1">
         <button type="button" onClick={() => setSearchOpen((v) => !v)} className="rounded-md p-2 text-slate-600 hover:bg-slate-100 md:hidden" aria-label="Rechercher" aria-expanded={searchOpen}><Search size={20} /></button>
         {quick.length > 0 && (
-          <Dropdown label="Création rapide" width="w-52" trigger={<><Plus size={16} /><span className="hidden text-sm font-medium sm:inline">Nouveau</span></>}>
+          <Dropdown label="Création rapide" width="sm:w-52" trigger={<><Plus size={16} /><span className="hidden text-sm font-medium sm:inline">Nouveau</span></>}>
             {quick.map((q) => <Item key={q.path} onClick={() => navigate(q.path)}>{q.label}</Item>)}
           </Dropdown>
         )}
-        <Dropdown label="Entreprise" width="w-72" trigger={<><Building2 size={18} /><span className="hidden max-w-[10rem] truncate text-sm font-medium lg:inline">{company.name}</span><ChevronDown size={14} /></>}>
+        <Dropdown label="Entreprise" width="sm:w-72" trigger={<><Building2 size={18} /><span className="hidden max-w-[10rem] truncate text-sm font-medium lg:inline">{company.name}</span><ChevronDown size={14} /></>}>
           <p className="px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">Mes entreprises</p>
           {memberships.map((m) => (
             <Item key={m.companyId} onClick={() => m.companyId !== company.id && switchCompany(m.companyId).then(() => navigate('/'))}>
@@ -137,7 +137,7 @@ export default function Header({ onMenu }) {
         </Dropdown>
         <PlanBadge />
         <NotificationBell />
-        <Dropdown label="Profil" width="w-64" trigger={
+        <Dropdown label="Profil" width="sm:w-64" trigger={
           <span className="grid h-8 w-8 place-items-center rounded-full bg-brand-600 text-xs font-semibold text-white">{initials}</span>}>
           <div className="border-b border-slate-100 px-2.5 pb-2 pt-1.5">
             <p className="truncate text-sm font-medium text-slate-900">{user.fullName}</p>

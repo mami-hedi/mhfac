@@ -32,7 +32,7 @@ export default function NotificationBell() {
         {data.unread > 0 && <span data-testid="notif-count" className="absolute -right-0.5 -top-0.5 grid min-h-[16px] min-w-[16px] place-items-center rounded-full bg-red-600 px-1 text-[10px] font-semibold leading-none text-white">{data.unread > 99 ? '99+' : data.unread}</span>}
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 z-50 mt-1 w-80 max-w-[92vw] rounded-lg border border-slate-200 bg-white shadow-lg">
+        <div role="menu" className="fixed inset-x-3 top-16 z-50 max-h-[calc(100vh-5rem)] overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-1 sm:w-80 sm:max-h-none sm:overflow-visible">
           <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
             <p className="text-sm font-semibold text-slate-900">Notifications</p>
             {data.unread > 0 && <button onClick={readAll} className="text-xs font-medium text-brand-700 hover:underline">Tout marquer comme lu</button>}
