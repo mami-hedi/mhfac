@@ -1,20 +1,24 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { staticBody, faqJsonLd, llmsTxt, SITEMAP_PATHS } from './seo/build-seo.js';
+import { renderGuides } from './seo/guides.js';
 
 // Référencement : l'adresse publique du site (VITE_SITE_URL, sans « / » final) remplace %SITE_URL% dans index.html
 // et sert à générer robots.txt et sitemap.xml. Vide en développement : les liens restent relatifs.
 function seo(siteUrl) {
   return {
     name: 'mhfac-seo',
-    transformIndexHtml: (html) => html.replaceAll('%SITE_URL%', siteUrl),
+    transformIndexHtml: (html) => html.replace('<div id="root"></div>', () => `<div id="root"></div>\n    ${staticBody('%SITE_URL%')}`).replace('</head>', () => `<script type="application/ld+json">${faqJsonLd()}</script>\n  </head>`).replaceAll('%SITE_URL%', siteUrl),
     generateBundle() {
-      const rules = ['User-agent: *', 'Allow: /$', 'Allow: /landing/', 'Allow: /og-image.jpg', 'Disallow: /api/', 'Disallow: /platform', 'Disallow: /login', 'Disallow: /register', 'Disallow: /forgot-password', 'Disallow: /reset-password', 'Disallow: /verify-email', 'Disallow: /accept-invitation', 'Disallow: /subscription', 'Disallow: /status'];
+      const rules = ['User-agent: *', 'Allow: /$', 'Allow: /landing/', 'Allow: /legal/', 'Allow: /guides', 'Allow: /llms.txt', 'Allow: /og-image.jpg', 'Disallow: /api/', 'Disallow: /platform', 'Disallow: /login', 'Disallow: /register', 'Disallow: /forgot-password', 'Disallow: /reset-password', 'Disallow: /verify-email', 'Disallow: /accept-invitation', 'Disallow: /subscription', 'Disallow: /status'];
       if (siteUrl) rules.push('', `Sitemap: ${siteUrl}/sitemap.xml`);
+      for (const [fileName, source] of Object.entries(renderGuides(siteUrl))) this.emitFile({ type: 'asset', fileName, source });
       this.emitFile({ type: 'asset', fileName: 'robots.txt', source: rules.join('\n') + '\n' });
       if (siteUrl) {
         const day = new Date().toISOString().slice(0, 10);
-        this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${siteUrl}/</loc><lastmod>${day}</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>\n</urlset>\n` });
+        this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  ${SITEMAP_PATHS.map((p) => `<url><loc>${siteUrl}${p}</loc><lastmod>${day}</lastmod><changefreq>${p === '/' ? 'weekly' : 'yearly'}</changefreq><priority>${p === '/' ? '1.0' : '0.3'}</priority></url>`).join('\n  ')}\n</urlset>\n` });
+        this.emitFile({ type: 'asset', fileName: 'llms.txt', source: llmsTxt(siteUrl) });
       }
     },
   };
